@@ -595,13 +595,21 @@ fn build_resources(
     // `init()` can apply the rail + the post-rail-up settling delay
     // before any SPI traffic, matching what Meshtastic / MeshCore do.
     let vtft = Output::new(p.P0_03, Level::High, OutputDrive::Standard);
-    let display = display::St7789Display::new(
+    let display_dev = match embedded_hal_bus::spi::ExclusiveDevice::new(
         display_spi,
         display_cs,
+        embassy_time::Delay,
+    ) {
+        Ok(d) => d,
+        Err(_) => unreachable!(),
+    };
+    let display = display::St7789Display::new(
+        display_dev,
         display_dc,
         display_reset,
         vtft,
         embassy_time::Delay,
+        osrf_driver_display_st7789::Geometry::T114_1_14,
     );
     // VEXT (P0_21) — peripheral / GPS rail, active HIGH.  *Not* the
     // TFT power gate (a previous comment claimed it was; that was

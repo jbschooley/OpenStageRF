@@ -1,0 +1,26 @@
+# The diversity pack on the perfboard prototype (OpenStageRF-Hardware repo, proto/): teensy41_pack_si4463_div playing through
+# the Adafruit TLV320DAC3100 board instead of the Audio Shield's SGTL5000 -- I2S 23 MCK / 21 BCK /
+# 20 WSEL / 7 DIN, I2C 18/19 (0x18), RESET on 22, the board's VIN from 5 V; its own jack is the
+# headphone output.
+#
+# Teensy 4 (i.MX RT1062) diversity pack: teensy41_pack_si4463 with a second Si4463.  Radio A as
+# there (SPI 13/11/12, NSEL 10, SDN 9, GPIO0 -> 2, GPIO1 -> 3; its nIRQ unconnected), radio B on
+# the same SPI with NSEL 0, SDN 1, GPIO0 -> 8, GPIO1 -> 6 (FlexIO2).  Radio B hands up whole
+# blocks only; the receiver keeps the first copy of each period.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_rx"
+name  = "Pack 4463 teensy diversity TLV320"
+phy   = "si446x_stream"
+diversity = true
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+rate_match    = false   # the DAC clock (PLL4) is trimmed to the stream's audio rate instead of resampling
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+mix    = 0
+listen = "stereo"
+output = "tlv320dac3100"

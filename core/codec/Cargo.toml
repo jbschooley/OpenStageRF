@@ -1,0 +1,26 @@
+[package]
+name        = "osrf-codec"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Low-latency audio codecs for the wireless audio link: group-granular (4 samples), frameless, no_std, no alloc.  PCM16, mu-law, IMA ADPCM, and a 4-band sub-band ADPCM with fixed per-band bit allocation."
+
+[features]
+# Cortex-M33 DSP-extension inline assembly in fx.rs (needs `-C target-feature=+dsp`); the
+# RP2350 profiles enable it.  Off: bit-exact portable code.
+arm-dsp = []
+# Place the hot fixed-point codec code in RAM (`.data.osrf_codec_fx`): for parts that run
+# from XIP flash (RP2350: 2.4x the cycles from flash).  Off for a core whose text already
+# sits in a TCM (i.MX RT: executing from DTCM instead of ITCM cost the encoder 3.6x).
+ram-code = []
+# The high-rate presets' fixed-point codec (`osrf_codec::hq::fx`, bands up to 10 bits): for the
+# codec lab, host tools and explicitly enabled board HQ builds. Default boards keep it off.
+hq = []
+
+[dependencies]
+
+[lib]
+test    = true
+doctest = false
+bench   = false

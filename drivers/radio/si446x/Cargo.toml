@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-radio-si446x"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Si4463 (EZRadioPRO) driver: command and property API over SPI, WDS table loader, frequency / deviation / data-rate math, packet-mode TX/RX, direct-mode and test-carrier setup. Written from the API description; not yet run on hardware."
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt              = { workspace = true, optional = true }
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+
+[lib]
+doctest = false
+bench   = false

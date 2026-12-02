@@ -8,7 +8,9 @@
 //! generic over the radio's HAL types and the LED — board crates' `Resources`
 //! supply the concrete instances.  The radio is driven only through
 //! `osrf_phy_api::Phy` (via `osrf_phy_sx126x`), so a clean run of this bench
-//! on two boards is the hardware test of the adapter.
+//! on two boards is the hardware test of the adapter.  [`run_tx_phy`] and
+//! [`run_rx_phy`] are the same loops over any configured [`Phy`]; the
+//! Si4463 profiles use them.
 //!
 //! Radio config: [`Sx126xConfig::BENCH_915`] — 915 MHz US ISM, 300 kbps GFSK,
 //! 50 kHz deviation, 467 kHz receiver bandwidth, BT = 0.5, 4-byte sync word,
@@ -18,7 +20,7 @@ use embassy_time::Timer;
 use embedded_hal::digital::StatefulOutputPin;
 use embedded_hal_async::{digital::Wait, spi::SpiDevice};
 use osrf_phy_api::Phy;
-use osrf_phy_sx126x::{Sx126xConfig, Sx126xPhy, PAYLOAD_MAX};
+use osrf_phy_sx126x::{Sx126xConfig, Sx126xPhy};
 use osrf_radio_sx126x::{RfSwitchControl, Sx1262Radio};
 
 const CONFIG: Sx126xConfig = Sx126xConfig::BENCH_915;
@@ -53,7 +55,12 @@ where
         CONFIG.bitrate_bps,
         CONFIG.tx_power_dbm
     );
+    run_tx_phy(&mut phy, led).await
+}
 
+/// TX loop over an already configured [`Phy`]: `[0xDE 0xAD 0xBE 0xEF,
+/// seq:u32]` once per second forever, LED toggled per success.
+pub async fn run_tx_phy<P: Phy, Led: StatefulOutputPin>(phy: &mut P, led: &mut Led) -> ! {
     loop {
         let slot = phy.next_tx_slot().await;
         let counter = slot.period;
@@ -107,8 +114,13 @@ where
         CONFIG.frequency_hz,
         CONFIG.bitrate_bps
     );
+    run_rx_phy(&mut phy, led).await
+}
 
-    let mut buf = [0u8; PAYLOAD_MAX as usize];
+/// RX loop over an already configured [`Phy`]: log every packet's bytes
+/// and RSSI, LED toggled per CRC-good packet.
+pub async fn run_rx_phy<P: Phy, Led: StatefulOutputPin>(phy: &mut P, led: &mut Led) -> ! {
+    let mut buf = [0u8; 255];
     let mut count: u32 = 0;
     loop {
         match phy.rx(&mut buf).await {

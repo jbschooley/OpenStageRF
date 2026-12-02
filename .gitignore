@@ -1,6 +1,42 @@
 target/
 *.bin
+!core/panel/src/font_data/*.bin
 *.uf2
 *.log
 # AEAD key file baked into firmware at build time — never commit real keys
 osrf-keys.toml
+# firmware package signing keys (tools/osrf_pkg.py, tools/rt1176_fw_update.py keygen): private
+# halves never in the repository; the development key lives in ~/.osrf/signing/
+*.key
+*-ed25519*
+!core/fw_package/src/keys.rs
+# built packages (the parser test's fixture is the exception)
+*.osrfpkg
+!core/fw_package/src/fixture.osrfpkg
+target-*/
+# hardware design scripts: generated CAD and SKiDL scratch files (PNG/JSON/netlist/BOM are committed)
+hardware/**/out*/*.step
+hardware/**/out*/*.stl
+*.erc
+*_sklib.py
+__pycache__/
+hardware/**/out*/*.svg
+*.kicad_prl
+*-backups/
+hardware/**/out*/*.dsn
+hardware/**/out*/*.ses
+hardware/**/out*/*.freerouting.log
+hardware/**/out*/fr_test*
+hardware/**/out*/_*.stl
+hardware/**/out*/*.step
+# raw easyeda2kicad models: the used ones are copied to hardware/lib/OSRF.3dshapes
+hardware/lib/lcsc/lcsc.3dshapes/
+boards/teensy41/*.hex
+tools/latency_results.csv
+# vendor STEP models whose licences forbid redistribution: fetch them per hardware/lib/OSRF.3dshapes/VENDOR_MODELS.md
+hardware/lib/OSRF.3dshapes/Molex_*.step
+hardware/lib/OSRF.3dshapes/Samtec_*.step
+# 14 MB EasyEDA STEP for the TE 1473005-4 SO-DIMM socket: too big to commit; the footprint uses the .wrl
+hardware/lib/eda.3dshapes/SO-DIMM-SMD_L71.5-W26-H5.2_200P-P0.60_1473005-4.step
+# 8.9 MB EasyEDA STEP for the Hirose DF40C-100DS-0.4V(51): too big to commit; the footprint uses the .wrl
+hardware/lib/eda.3dshapes/CONN-SMD_DF40C-100DS-0.4V-51.step

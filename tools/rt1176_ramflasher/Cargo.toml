@@ -1,0 +1,22 @@
+[package]
+name        = "osrf-rt1176-ramflasher"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 RAM flasher: loaded into ITCM by the debugger (tools/flash_rt1176.py), it programs the boot NOR through the boot ROM's FlexSPI NOR API, driven by a mailbox in DTCM."
+
+[package.metadata.osrf]
+target = "thumbv7em-none-eabihf"
+
+[dependencies]
+osrf-board-rt1176 = { workspace = true }
+cortex-m          = { version = "0.7", features = ["inline-asm"] }
+# only for the workspace's `-Tdefmt.x` link argument on this target; nothing logs
+defmt             = { workspace = true }
+
+[[bin]]
+name  = "rt1176_ramflasher"
+path  = "src/main.rs"
+test  = false
+bench = false

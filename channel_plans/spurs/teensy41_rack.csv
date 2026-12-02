@@ -1,0 +1,13 @@
+# Measured lines near the bench Teensy 4.1 rack (docs/rf/channel_plan.md §6.3; format in
+# tools/chanplan/src/rig.rs).  Lines an engineer read off a bench sweep; the tool never
+# thresholds a scan into this file.
+# The 2026-10-14 sweep: xG28 board A in RSSI-sweep mode, 100 kHz bins (spread = half a bin),
+# levels about 5-10 dB over the floor (about -120 dBm on the board's uncalibrated scale).  The
+# three SAI lines were present while SAI1 ran and gone at reset and in HalfKay; the attribution
+# to BCLK is an inference (radio_off.rs), the pad-drive A/B images were never run.
+freq_hz,spread_hz,level_db,policy,source
+466944000,50000,7,exclude,SAI1 BCLK x152 (= MCLK x38), inferred; xG28 sweep 2026-10-14 (core/clock_plan, docs/zg28_bench.md)
+470016000,50000,7,exclude,SAI1 BCLK x153, inferred; xG28 sweep 2026-10-14 (core/clock_plan, docs/zg28_bench.md)
+479232000,50000,7,exclude,SAI1 BCLK x156 (= MCLK x39), inferred; xG28 sweep 2026-10-14 (core/clock_plan, docs/zg28_bench.md)
+480900000,50000,0,flag,unexplained (about 1900 ppm off 480 MHz; present before the audio clocks started); xG28 board A 2026-10-14 (bench_20261014_clockemi)
+485600000,50000,0,flag,unexplained blip 0.4-1.9 s after each watchdog reset; xG28 boards A and B (docs/zg28_bench.md)

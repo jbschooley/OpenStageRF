@@ -1,0 +1,31 @@
+[package]
+name = "osrf-panel-preview"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[features]
+hq = ["osrf-app-audio-link/hq"]
+
+[dependencies]
+osrf-app-audio-link = { workspace = true }
+osrf-control = { workspace = true }
+osrf-mix-layout = { workspace = true }
+embedded-graphics = "0.8"
+osrf-panel = { path = "../../core/panel", features = ["graphics"] }
+osrf-driver-display-st7789 = { path = "../../drivers/display/st7789" }
+osrf-link-mode = { path = "../../core/link_mode" }
+png = "0.17"
+
+[[bin]]
+name = "panel-preview"
+path = "src/main.rs"
+
+[[bin]]
+name = "panel-revised-preview"
+path = "src/revised.rs"
+
+[[bin]]
+name = "panel-update-preview"
+path = "src/update.rs"

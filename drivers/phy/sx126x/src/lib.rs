@@ -22,9 +22,11 @@ use osrf_radio_sx126x::{
     Error, GfskBandwidth, GfskPulseShape, RadioError, RfSwitchControl, Sx1262Radio,
 };
 
-/// Longest payload the adapter accepts (the driver's packet-length field
-/// is a byte; the runtimes size their wire buffers to this).
-pub const PAYLOAD_MAX: u8 = 64;
+/// Longest payload the adapter accepts: the SX1262's variable-length
+/// packet handler carries up to 255 bytes and the audio pump wants long
+/// frames (12 mono blocks is 136 bytes).  A configuration may cap it lower
+/// (`Sx126xConfig::payload_max`; the bench uses 64).
+pub const PAYLOAD_MAX: u8 = 255;
 
 static SLOTS: [SlotDesc; 1] = [SlotDesc {
     id: 0,
@@ -34,6 +36,7 @@ static SLOTS: [SlotDesc; 1] = [SlotDesc {
 
 /// What every SX1262 module offers, independent of configuration.
 pub static CAPS: PhyCaps = PhyCaps {
+    drops: osrf_phy_api::DropSchedule::NONE,
     kind: PhyKind::PacketRadio,
     slot_period_us: 0,
     tx_slots: &SLOTS,
@@ -81,7 +84,7 @@ impl Sx126xConfig {
         pulse_shape: GfskPulseShape::Bt05,
         preamble_bits: 16,
         sync_word: [0xC1, 0x94, 0xC1, 0x94],
-        payload_max: PAYLOAD_MAX,
+        payload_max: 64,
         tx_power_dbm: 14,
         rx_boosted: true,
     };
@@ -101,6 +104,11 @@ where
     rx_period: u32,
     /// The chip is in continuous RX; `rx` need not re-arm it.
     in_rx: bool,
+    /// A packet started by `tx` is still on the air; the next operation
+    /// waits for it first.  Lets the caller build the next frame while
+    /// this one goes out, which a 300 kb/s packet radio carrying audio
+    /// needs: the air time per frame is about the audio time it holds.
+    tx_pending: bool,
     branch: u8,
 }
 
@@ -129,6 +137,7 @@ where
             tx_period: 0,
             rx_period: 0,
             in_rx: false,
+            tx_pending: false,
             branch: 0,
         }
     }
@@ -148,10 +157,19 @@ where
     /// the transition (a caller doing so must treat the chip as no longer
     /// in RX: call [`Self::leave_rx`]).
     pub fn radio(&mut self) -> &mut Sx1262Radio<Spi, Busy, Dio1, Reset, Switch> {
-        &mut self.radio
+        self.radio
     }
     pub fn leave_rx(&mut self) {
         self.in_rx = false;
+    }
+
+    /// Wait for a pending transmission, if any, before touching the chip.
+    async fn settle(&mut self) -> Result<(), PhyError> {
+        if self.tx_pending {
+            self.tx_pending = false;
+            self.radio.tx_finish().await.map_err(map_err)?;
+        }
+        Ok(())
     }
 
     async fn apply(&mut self, cfg: &Sx126xConfig) -> Result<(), RadioError<Reset, Switch>> {
@@ -193,7 +211,7 @@ where
     }
 
     async fn configure(&mut self, cfg: &Sx126xConfig) -> Result<(), PhyError> {
-        if cfg.payload_max == 0 || cfg.payload_max > PAYLOAD_MAX {
+        if cfg.payload_max == 0 {
             return Err(PhyError::Config);
         }
         if cfg.frequency_hz / 1000 < CAPS.freq_min_khz
@@ -205,6 +223,7 @@ where
             return Err(PhyError::Config);
         }
         self.payload_max = cfg.payload_max;
+        self.settle().await?;
         self.in_rx = false;
         self.apply(cfg).await.map_err(|_| PhyError::Io)
     }
@@ -213,6 +232,7 @@ where
         if khz < CAPS.freq_min_khz || khz > CAPS.freq_max_khz {
             return Err(PhyError::Config);
         }
+        self.settle().await?;
         self.in_rx = false;
         self.radio.set_frequency(khz * 1000).await.map_err(map_err)
     }
@@ -221,6 +241,7 @@ where
         if dbm < CAPS.tx_power_min_dbm || dbm > CAPS.tx_power_max_dbm {
             return Err(PhyError::Config);
         }
+        self.settle().await?;
         self.in_rx = false;
         self.radio.set_tx_power(dbm).await.map_err(map_err)
     }
@@ -237,7 +258,10 @@ where
             return Err(PhyError::Frame);
         }
         self.in_rx = false;
-        self.radio.tx(bytes).await.map_err(map_err)
+        self.settle().await?;
+        self.radio.tx_start(bytes).await.map_err(map_err)?;
+        self.tx_pending = true;
+        Ok(())
     }
 
     /// Receive the next packet.  Arms continuous RX on first use and after
@@ -245,6 +269,7 @@ where
     /// that failed the chip's CRC comes back as `Ok` with `len == 0` and
     /// `crc_ok == false`, so the caller can count it without losing RX.
     async fn rx(&mut self, buf: &mut [u8]) -> Result<RxMeta, PhyError> {
+        self.settle().await?;
         if !self.in_rx {
             self.radio.rx_start().await.map_err(map_err)?;
             self.in_rx = true;
@@ -260,6 +285,7 @@ where
             antenna: self.branch,
             crc_ok: true,
             sync_tick: false,
+            partial_bits: 0,
         };
         match self.radio.rx_recv(buf).await {
             Ok(pkt) => Ok(RxMeta {
@@ -282,6 +308,7 @@ where
     }
 
     async fn rssi_inst(&mut self) -> Result<i16, PhyError> {
+        self.settle().await?;
         self.radio.get_rssi_inst().await.map_err(map_err)
     }
 

@@ -1,0 +1,16 @@
+[project]
+name = "chanplan"
+version = "0.1.0"
+description = "Channel-plan engine: carrier placement rules, wide-carrier intermodulation and a deterministic compatible-set search (Python port of core/chanplan)."
+license = { text = "AGPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = []
+# Internal only: PyPI refuses uploads carrying this classifier.
+classifiers = ["Private :: Do Not Upload"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["chanplan"]

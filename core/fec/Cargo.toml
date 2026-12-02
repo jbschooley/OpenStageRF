@@ -1,0 +1,22 @@
+[package]
+name        = "osrf-fec"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Software forward error correction for PHYs without their own: parity detection and shortened binary BCH codes over 4-group audio blocks. no_std, no alloc."
+
+[features]
+# Hot decode/encode paths in RAM (`.data.osrf_fec_hot`) for XIP-flash parts (RP2350).
+ram-code = []
+# The GF(2^10) fast path (the ~2 Mb/s rows' codes): the concrete field, its quad and Chien step
+# tables (16 KB of .rodata).  Off for the boards, which build no m 10 code; `osrf-audio`'s
+# `air-2m` turns it on.  Without it an m 10 code decodes the generic way, to the same results.
+gf10 = []
+
+[dependencies]
+
+[lib]
+test    = true
+doctest = false
+bench   = false

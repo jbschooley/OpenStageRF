@@ -1,0 +1,23 @@
+[package]
+name        = "osrf-chanplan-tool"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Host tool for core/chanplan: generates the per-radio-profile group tables (TOML, JSON, Markdown), the firmware tables (channel_plans/, compiled by core/chanplan_tables) and plans for a venue (excluded TV channels, forbidden spots, other systems' carriers)."
+
+[[bin]]
+name = "chanplan"
+path = "src/main.rs"
+
+[dependencies]
+osrf-chanplan = { workspace = true }
+serde         = { version = "1", features = ["derive"] }
+toml          = "0.8"
+# The compiled firmware tables: checked against the engine (`compiled_firmware_tables_match_the_engine`)
+# and the source of the ports' table-lookup vectors (`tables.json`).
+osrf-chanplan-tables = { workspace = true, features = ["all-sets"] }
+
+[dev-dependencies]
+# The board clocks the boot and xtask checks use: the engine's Teensy and Pico platforms must agree.
+osrf-clock-plan = { workspace = true }

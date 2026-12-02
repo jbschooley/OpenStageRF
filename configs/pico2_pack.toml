@@ -1,0 +1,16 @@
+# Pico 2 bench pack: SX1262 → mix 0 → Teensy Audio Shield headphones.
+# `link_modes` and `mixes` are what the pack assumes until the rack's
+# beacon arrives; they should match the rack it is paired with.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_rx"
+name  = "Bench pack"
+link_modes    = ["standard"]
+frequency_khz = 471000
+rate_match    = false   # the SX1262 bench: the hermite resampler is more than the pack's core has left
+keys          = "osrf-keys.toml"
+
+[audio]
+mixes  = ["mono"]
+mix    = 0
+listen = "stereo"

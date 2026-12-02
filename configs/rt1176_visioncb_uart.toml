@@ -1,0 +1,7 @@
+# rt1176_visioncb with defmt over LPUART2 instead of USB: the carrier's console, through jumper
+# J903 to its on-board LPC11U35 ("DAP/Cons" micro-USB), 115200 8N1.  Builds; untested on hardware.
+app    = "rt1176_audio"
+board  = "rt1176"
+name   = "rt1176 visioncb bring-up (uart log)"
+pinmap = "visioncb"
+log    = "uart"

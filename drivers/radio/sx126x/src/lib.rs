@@ -221,6 +221,15 @@ pub enum GfskPulseShape {
 // Driver
 // ---------------------------------------------------------------------------
 
+/// Bench counters: µs in tx_start, µs waited in tx_finish, µs from SetTx
+/// to TX_DONE (the real air time plus ramp), packets.
+pub static TX_STATS: [core::sync::atomic::AtomicU32; 4] = [
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+    core::sync::atomic::AtomicU32::new(0),
+];
+
 pub struct Sx1262Radio<Spi, Busy, Dio1, Reset, Switch>
 where
     Spi: SpiDevice,
@@ -238,6 +247,8 @@ where
     sync_word_bits: u8,
     payload_max_len: u8,
     crc_on: bool,
+    /// When SetTx was issued (bench timing).
+    tx_started: Option<embassy_time::Instant>,
     /// Whether `init()` issues `SetDio3AsTcxoCtrl` to power an external TCXO
     /// from DIO3.  `true` for modules with a TCXO (e.g. the Heltec T114's
     /// LR1262); `false` for modules with a plain crystal (e.g. the
@@ -318,6 +329,7 @@ where
             sync_word_bits: 0,
             payload_max_len: 255,
             crc_on: true,
+            tx_started: None,
             tcxo_dio3: true,
         }
     }
@@ -343,9 +355,28 @@ where
     /// has time to *rise*; without it, BUSY may still be low at the
     /// moment of the next call and our `wait_for_low` would no-op even
     /// though the chip is about to start processing.
+    /// BUSY stays high for at most a few ms on any command (3.5 ms after
+    /// a reset); a module that never lowers it is unpowered or unwired,
+    /// and that is an error, not a hang (the bench rack sat silent in
+    /// its start-up on a loose module, 2026-09-14).
     async fn wait_busy(&mut self) -> Result<(), RadioError<Reset, Switch>> {
-        embassy_time::Timer::after_micros(20).await;
-        self.busy.wait_for_low().await.map_err(|_| Error::Bus)
+        // BUSY rises within a microsecond of NSS going high after a
+        // command; give it that before looking, without going through the
+        // executor's timer (a 20 µs timer here cost ~50 µs per command and
+        // made a 246-byte packet read take most of the gap to the next
+        // packet, which then overwrote it in the chip's buffer).
+        for _ in 0..400 {
+            core::hint::spin_loop();
+        }
+        match embassy_time::with_timeout(
+            embassy_time::Duration::from_millis(100),
+            self.busy.wait_for_low(),
+        )
+        .await
+        {
+            Ok(r) => r.map_err(|_| Error::Bus),
+            Err(_) => Err(Error::Timeout),
+        }
     }
 
     /// Send a write-only command: opcode + parameters.  No response read.
@@ -697,9 +728,26 @@ where
     }
 
     pub async fn tx(&mut self, payload: &[u8]) -> Result<(), RadioError<Reset, Switch>> {
+        self.tx_start(payload).await?;
+        self.tx_finish().await
+    }
+
+    /// Load `payload` and start transmitting; returns as soon as the chip
+    /// is on the air.  [`Self::tx_finish`] must follow before any other
+    /// radio operation, so a caller can prepare the next packet while this
+    /// one is being sent.
+    pub async fn tx_start(&mut self, payload: &[u8]) -> Result<(), RadioError<Reset, Switch>> {
         if payload.len() > self.payload_max_len as usize || payload.len() > 255 {
             return Err(Error::PayloadTooLarge);
         }
+        let t0 = embassy_time::Instant::now();
+        let r = self.tx_start_inner(payload).await;
+        TX_STATS[0].fetch_add(t0.elapsed().as_micros() as u32, core::sync::atomic::Ordering::Relaxed);
+        TX_STATS[3].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        r
+    }
+
+    async fn tx_start_inner(&mut self, payload: &[u8]) -> Result<(), RadioError<Reset, Switch>> {
 
         self.switch.before_tx().await.map_err(Error::Switch)?;
 
@@ -714,10 +762,21 @@ where
         self.cmd(CMD_CLEAR_IRQ_STATUS, &[0xFF, 0xFF]).await?;
 
         // SetTx with timeout = 0 (no timeout).
-        self.cmd(CMD_SET_TX, &[0x00, 0x00, 0x00]).await?;
+        let r = self.cmd(CMD_SET_TX, &[0x00, 0x00, 0x00]).await;
+        self.tx_started = Some(embassy_time::Instant::now());
+        r
+    }
 
+    /// Wait for the transmission started by [`Self::tx_start`] to end.
+    pub async fn tx_finish(&mut self) -> Result<(), RadioError<Reset, Switch>> {
+        let t0 = embassy_time::Instant::now();
         // Wait for DIO1 to fire (TX_DONE / RX_DONE / CRC_ERROR / TIMEOUT).
         self.dio1.wait_for_high().await.map_err(|_| Error::Bus)?;
+        let done = embassy_time::Instant::now();
+        TX_STATS[1].fetch_add((done - t0).as_micros() as u32, core::sync::atomic::Ordering::Relaxed);
+        if let Some(s) = self.tx_started.take() {
+            TX_STATS[2].fetch_add((done - s).as_micros() as u32, core::sync::atomic::Ordering::Relaxed);
+        }
 
         let irq = self.get_irq_raw().await?;
         // ClearIrqStatus(all).

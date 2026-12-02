@@ -11,7 +11,9 @@
 //! Impairments, all per receiver branch so diversity can be modelled:
 //!
 //! * `loss`: probability that a loss event starts at a period; `burst`
-//!   periods are then dropped (the unit is the slot period).
+//!   periods are then dropped (`--loss 0.000167 --burst 60` in codec-lab
+//!   terms is a 5 ms fade every ~0.5 s at 83 µs groups; here the unit is
+//!   the slot period).
 //! * `ber`: independent bit flips on delivered frames.  With
 //!   `CrcCaps::Internal` a flipped frame is delivered with `crc_ok =
 //!   false`; with `CrcCaps::None` it is delivered as is and software must
@@ -29,16 +31,23 @@ use std::sync::{Arc, Mutex};
 pub mod shapes {
     use super::*;
 
-    /// 1 Mb/s × 333.3 µs = 333 bits; 24 go to the adapter's sync word and
-    /// sequence, 38 bytes (304 bits) are payload.
-    const ONE_DOWN_38: [SlotDesc; 1] = [SlotDesc {
+    /// 1 Mb/s × 333.3 µs = 333 bits; 16 go to the adapter's 8-bit sync word and
+    /// sequence, 39 bytes (312 bits) are payload (`osrf_stream::DUAL_994K_S8`, 2026-10-25; 24
+    /// and 38 behind the 16-bit sync before).
+    const ONE_DOWN_39: [SlotDesc; 1] = [SlotDesc {
         id: 0,
-        bytes: 38,
+        bytes: 39,
         dir: Dir::Down,
     }];
     const ONE_DOWN_64: [SlotDesc; 1] = [SlotDesc {
         id: 0,
         bytes: 64,
+        dir: Dir::Down,
+    }];
+    /// The PROVISIONAL ~2 Mb/s carrier's block (79 payload bytes, `osrf_stream::DUAL_2M_PROVISIONAL`).
+    const ONE_DOWN_79: [SlotDesc; 1] = [SlotDesc {
+        id: 0,
+        bytes: 79,
         dir: Dir::Down,
     }];
     const EIGHT_DOWN_ONE_UP: [SlotDesc; 9] = [
@@ -89,13 +98,14 @@ pub mod shapes {
         },
     ];
 
-    /// A continuous-stream shape: one 38-byte block every 333 µs, no FEC
-    /// or CRC in the PHY, sync tick.
+    /// The Si4463 direct-mode shape: one 39-byte block every 333 µs (four
+    /// codec groups), no FEC or CRC in the PHY, sync tick.
     pub const STREAM_1: PhyCaps = PhyCaps {
+        drops: crate::DropSchedule::NONE,
         kind: PhyKind::ContinuousStream,
         slot_period_us: 333,
-        tx_slots: &ONE_DOWN_38,
-        rx_slots: &ONE_DOWN_38,
+        tx_slots: &ONE_DOWN_39,
+        rx_slots: &ONE_DOWN_39,
         fec: FecCaps::None,
         crc: CrcCaps::None,
         sync_tick: true,
@@ -111,9 +121,19 @@ pub mod shapes {
         tx_power_max_dbm: 20,
     };
 
-    /// A packet radio (SX1262): on demand, ≤64 B,
+    /// PROVISIONAL: [`STREAM_1`] at ~2 Mb/s, one 79-byte block every 333 µs (the `pcm` link
+    /// mode's carrier and the EXPERIMENTAL four-stereo / eight-mono layouts'; no such radio on
+    /// the bench yet).
+    pub const STREAM_2M: PhyCaps = PhyCaps {
+        tx_slots: &ONE_DOWN_79,
+        rx_slots: &ONE_DOWN_79,
+        ..STREAM_1
+    };
+
+    /// A packet radio (SX1262 / Si4463 packet mode): on demand, ≤64 B,
     /// chip CRC, no FEC, no tick.
     pub const PACKET: PhyCaps = PhyCaps {
+        drops: crate::DropSchedule::NONE,
         kind: PhyKind::PacketRadio,
         slot_period_us: 0,
         tx_slots: &ONE_DOWN_64,
@@ -133,9 +153,10 @@ pub mod shapes {
         tx_power_max_dbm: 22,
     };
 
-    /// A superframe modem shape: 1 ms superframe, 8 downlink slots
-    /// + 1 uplink, internal FEC and CRC, internal diversity, tick.
+    /// The wideband modem shape: 1 ms superframe, 8 downlink stream slots
+    /// + 1 uplink, internal LDPC and CRC, internal diversity, tick.
     pub const SUPERFRAME_8: PhyCaps = PhyCaps {
+        drops: crate::DropSchedule::NONE,
         kind: PhyKind::Superframe,
         slot_period_us: 1000,
         tx_slots: &EIGHT_DOWN_ONE_UP,
@@ -187,7 +208,12 @@ struct Frame {
     slot: u8,
     period: u32,
     bytes: Vec<u8>,
+    /// The radio profile it went out on: only a receiver on the same profile hears it.
+    profile: u8,
 }
+
+/// The radio profile every simulated radio starts on (`osrf_link_mode::radio::SI4463_DUAL_1M`).
+pub const DEFAULT_PROFILE: u8 = 1;
 
 struct AirState {
     caps: PhyCaps,
@@ -198,6 +224,10 @@ struct AirState {
     /// Number of frames ever pushed to `sent` (so branches can index).
     sent_base: u64,
     branches: usize,
+    /// The transmitter's radio profile.
+    tx_profile: u8,
+    /// Radio profiles a radio can run (`set_radio_profile` refuses others); empty: any.
+    profiles: Vec<u8>,
 }
 
 /// The shared medium: one transmitter, `branches` receivers.
@@ -213,7 +243,14 @@ impl Air {
             sent: VecDeque::new(),
             sent_base: 0,
             branches: 0,
+            tx_profile: DEFAULT_PROFILE,
+            profiles: Vec::new(),
         })))
+    }
+    /// Radios on this air can run only these radio profiles.
+    pub fn with_profiles(self, profiles: &[u8]) -> Self {
+        self.0.lock().unwrap().profiles = profiles.to_vec();
+        self
     }
     pub fn caps(&self) -> PhyCaps {
         self.0.lock().unwrap().caps
@@ -234,6 +271,8 @@ impl Air {
             pending: VecDeque::new(),
             delivered: 0,
             dropped: 0,
+            profile: DEFAULT_PROFILE,
+            off_profile: 0,
         }
     }
     /// A receiver branch with its own impairments and random stream.
@@ -259,6 +298,8 @@ impl Air {
             pending: VecDeque::new(),
             delivered: 0,
             dropped: 0,
+            profile: DEFAULT_PROFILE,
+            off_profile: 0,
         }
     }
 }
@@ -316,6 +357,10 @@ pub struct SimPhy {
     pub delivered: u64,
     /// Frames lost to the loss model at this branch.
     pub dropped: u64,
+    /// The radio profile this end runs.
+    profile: u8,
+    /// Frames sent on another radio profile than this receiver's (not heard).
+    pub off_profile: u64,
 }
 
 impl SimPhy {
@@ -346,6 +391,10 @@ impl SimPhy {
         drop(a);
         let mut last_period = None;
         for f in new {
+            if f.profile != self.profile {
+                self.off_profile += 1;
+                continue;
+            }
             // One loss decision per period, not per sub-slot.
             if last_period != Some(f.period) {
                 last_period = Some(f.period);
@@ -412,7 +461,7 @@ impl Phy for SimPhy {
     async fn set_frequency_khz(&mut self, khz: u32) -> Result<(), PhyError> {
         if khz < self.caps.freq_min_khz
             || khz > self.caps.freq_max_khz
-            || (khz - self.caps.freq_min_khz) % self.caps.freq_step_khz != 0
+            || !(khz - self.caps.freq_min_khz).is_multiple_of(self.caps.freq_step_khz)
         {
             return Err(PhyError::Config);
         }
@@ -457,10 +506,12 @@ impl Phy for SimPhy {
         } else {
             a.tx_period.wrapping_sub(1)
         };
+        let profile = a.tx_profile;
         a.sent.push_back(Frame {
             slot,
             period,
             bytes: bytes.to_vec(),
+            profile,
         });
         // Keep the log bounded: a receiver that falls this far behind the
         // transmitter loses the oldest frames (a real radio would too).
@@ -470,17 +521,33 @@ impl Phy for SimPhy {
         }
         Ok(())
     }
+    fn radio_profile(&self) -> Option<u8> {
+        Some(self.profile)
+    }
+    async fn set_radio_profile(&mut self, id: u8) -> Result<(), PhyError> {
+        {
+            let mut a = self.air.0.lock().unwrap();
+            if !a.profiles.is_empty() && !a.profiles.contains(&id) {
+                return Err(PhyError::Unsupported);
+            }
+            if self.role == Role::Tx {
+                a.tx_profile = id;
+            }
+        }
+        if self.role == Role::Rx {
+            // what was on its way under the old profile is gone with it
+            self.ingest();
+            self.pending.clear();
+        }
+        self.profile = id;
+        Ok(())
+    }
     async fn rx(&mut self, buf: &mut [u8]) -> Result<RxMeta, PhyError> {
         if self.role != Role::Rx {
             return Err(PhyError::Unsupported);
         }
         self.ingest();
-        let due = match self.pending.front() {
-            Some(a) if self.caps.kind == PhyKind::PacketRadio || a.deliver_at <= self.rx_period => {
-                true
-            }
-            _ => false,
-        };
+        let due = matches!(self.pending.front(), Some(a) if self.caps.kind == PhyKind::PacketRadio || a.deliver_at <= self.rx_period);
         if !due {
             return Err(PhyError::Timeout);
         }
@@ -505,6 +572,7 @@ impl Phy for SimPhy {
             },
             crc_ok: a.crc_ok,
             sync_tick: self.caps.sync_tick && a.frame.slot == self.caps.rx_slots[0].id,
+            partial_bits: 0,
         })
     }
     async fn rssi_inst(&mut self) -> Result<i16, PhyError> {

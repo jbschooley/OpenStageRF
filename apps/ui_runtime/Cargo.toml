@@ -8,10 +8,12 @@ description = "UI runtime — state-machine driver loop, battery monitor, soft-o
 
 [dependencies]
 osrf-ui                        = { workspace = true, features = ["defmt"] }
+osrf-link-mode                 = { workspace = true, features = ["defmt"] }
 osrf-link-runtime              = { workspace = true }
 osrf-app-midi-node             = { workspace = true }
 osrf-driver-input-joystick5way = { workspace = true, features = ["defmt"] }
 osrf-panic-log                 = { workspace = true, features = ["defmt"] }
+osrf-persist                   = { workspace = true }
 
 embedded-hal              = { workspace = true }
 embedded-hal-async        = { workspace = true }

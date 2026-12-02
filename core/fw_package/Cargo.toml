@@ -1,0 +1,17 @@
+[package]
+name        = "osrf-fw-package"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The signed one-file firmware package (OSRFPKG1, docs/FIRMWARE_UPDATE_PACKAGES.md §3-§4): the container's parser (fail closed), its writer, and a check in bounded steps (Ed25519 over the manifest, SHA-256 of every payload).  no_std, no alloc."
+
+[dependencies]
+sha2            = { workspace = true }
+ed25519-compact = { workspace = true }
+
+[lib]
+# Host tests: cargo test --target aarch64-apple-darwin -p osrf-fw-package
+test    = true
+doctest = false
+bench   = false

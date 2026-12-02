@@ -1,0 +1,45 @@
+[package]
+name        = "osrf-board-pico2"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Raspberry Pi Pico 2 (RP2350A) as the audio bench host: SX1262 module on SPI0, SGTL5000 codec (Teensy Audio Shield) on I2C0 with PIO I2S in slave mode and MCLK from GPOUT0."
+
+# xtask reads this block to pick the rustc target.
+[package.metadata.osrf]
+target = "thumbv8m.main-none-eabihf"
+mcu    = "rp2350"
+
+[features]
+defmt = ["dep:defmt", "embassy-rp/defmt", "osrf-radio-sx126x/defmt", "osrf-radio-si446x/defmt", "osrf-driver-display-st7789/defmt", "osrf-driver-input-joystick5way/defmt"]
+
+[dependencies]
+defmt      = { version = "1.0", optional = true }
+embassy-rp = { version = "0.9", features = ["rp235xa", "time-driver", "critical-section-impl"] }
+# the PAC embassy-rp uses (not re-exported): the I2S output chains its two DMA channels
+rp-pac = { version = "7.0.0", features = ["rp235x", "rt"] }
+cortex-m   = "0.7"
+pio        = "0.3"
+fixed      = "1"
+
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+embedded-hal-bus   = { workspace = true }
+embassy-embedded-hal = "0.5"
+embassy-sync       = "0.7"  # the version embassy-embedded-hal 0.5 (shared SPI bus) takes its Mutex from
+static_cell        = "2"
+embassy-time       = { version = "0.5" }
+embassy-futures    = "0.1"
+osrf-radio-sx126x  = { workspace = true }
+osrf-radio-si446x  = { workspace = true }
+osrf-stream        = { workspace = true }
+osrf-driver-display-st7789      = { workspace = true }
+osrf-driver-input-joystick5way  = { workspace = true }
+osrf-audio         = { workspace = true }
+osrf-codec         = { workspace = true }
+
+[lib]
+test    = false
+doctest = false
+bench   = false

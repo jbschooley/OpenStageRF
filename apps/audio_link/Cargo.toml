@@ -1,0 +1,48 @@
+[package]
+name        = "osrf-app-audio-link"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Board-agnostic audio link: a rack (audio source → codec → transport → Phy) and a pack (Phy → transport → codec → audio sink), one mono or stereo mix, keyed, with link stats logged."
+
+[features]
+# Ten-bit subband engine for High/Max quality. A board must reserve codec storage
+# explicitly and qualify worst-case execution time before offering these modes.
+hq = ["osrf-audio/hq", "osrf-codec/hq", "osrf-link-mode/hq-menu"]
+# Enable editing only after updated packs pass streaming acceptance.
+native-layout = []
+# Hot paths in RAM for XIP-flash parts (RP2350); see osrf-audio.
+ram-code = ["osrf-audio/ram-code"]
+# Frequency follow's cold paths out of the Teensy's ITCM (see osrf-audio's `cold-ocram`).
+cold-ocram = ["osrf-audio-runtime/cold-ocram", "osrf-mix-layout/cold-ocram", "osrf-link-mode/cold-ocram"]
+# The rack's noise-shaped encoders for `standard` / `clear` (`MixCodec::SubbandNs`, `RACK_NS`):
+# ~4.4 KB more per MixCodec in every image of the profile (rack and pack), so opt-in per profile.
+shaped-encoder = []
+
+[dependencies]
+osrf-mix-layout    = { workspace = true }
+osrf-audio         = { workspace = true }
+osrf-audio-runtime = { workspace = true }
+osrf-codec         = { workspace = true }
+osrf-link-mode     = { workspace = true, features = ["defmt"] }
+osrf-phy-api       = { workspace = true }
+osrf-crypto        = { workspace = true }
+embassy-time       = { version = "0.5", features = ["defmt"] }
+embassy-futures    = "0.1"
+embassy-sync       = "0.8"
+osrf-ui            = { workspace = true }
+heapless           = { workspace = true }
+defmt              = { workspace = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false
+
+[dev-dependencies]
+osrf-phy-api = { workspace = true, features = ["sim"] }
+critical-section = { version = "1", features = ["std"] }
+defmt = { workspace = true, features = ["unstable-test"] }
+# a time driver for the decoder ring's tests (`DecoderLoop::poll` stamps its jobs)
+embassy-time = { version = "0.5", features = ["mock-driver"] }

@@ -1,0 +1,18 @@
+# Pico 2 rack on the Si4463 in direct mode WITHOUT an audio shield: four generated test
+# tones as the input (440 / 660 Hz on mix A, 1000 / 1500 Hz on mix B), both stereo mixes
+# on the dual 470 MHz carrier.  The bench check that two streams go out and come back
+# separately; pair with pico2_pack_si4463 (mix 0) and pico2_pack_si4463_mix1.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_tx"
+name  = "Rack 4463 tone"
+phy   = "si446x_stream"
+link_modes    = ["standard", "clear", "range", "low_latency", "direct"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # "dual" retired 2026-10-16 (it sent control blocks in place of audio blocks)
+mixes  = ["stereo", "stereo"]
+labels = ["Mix A", "Mix B"]
+input  = "tone"

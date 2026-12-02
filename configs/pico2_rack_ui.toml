@@ -1,0 +1,18 @@
+# Pico 2 rack with its display: the pack board layout (2.0" ST7789 on
+# SPI0, joystick), the Si4463 transmitting the dual carrier, the live
+# rack UI — mix strips with meters, the source picker, the link mode
+# menu — beside the capture and pump.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_tx"
+name  = "Rack 1"
+phy   = "si446x_stream"
+ui    = "rack"
+link_modes    = ["standard", "clear", "range", "low_latency", "direct"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # "dual" retired 2026-10-16 (it sent control blocks in place of audio blocks)
+mixes  = ["stereo", "stereo"]
+labels = ["Vox A", "Band"]

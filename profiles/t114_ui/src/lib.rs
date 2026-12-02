@@ -492,6 +492,9 @@ pub async fn run(
                 }
             }
         }
+        Role::Pack | Role::Rack => {
+            defmt::panic!("audio roles are not built into the T114 UI profile");
+        }
         Role::Tx => {
             let boot_counter = session_id;
             match tx_source {

@@ -1,0 +1,21 @@
+# Bench only (docs/link/mode_profile_id.md MP8, radio-profile bench B1): teensy41_rack_si4463_studioadc on
+# the Si4463's second radio profile, the `narrow` carrier (4-GFSK 330 ksym/s, index 0.25, 24-byte blocks,
+# one stereo mix, tables::gfsk4_330k_124k_30m), so a pack on the dual carrier's profile can be checked to
+# reject it and the other way round.  The narrow carrier still sends the beacon in place of audio blocks
+# (no in-band control): not a shipping carrier.  Not run on hardware yet.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_tx"
+name  = "Rack 4463 narrow"
+phy   = "si446x_stream"
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+tx_power_level = 117
+stream_crypto = "chacha20poly1305"
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "narrow"
+mixes  = ["stereo"]
+labels = ["Mix A"]
+input  = "pcm1863"

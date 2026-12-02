@@ -7,3 +7,4 @@ license = "AGPL-3.0-or-later"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml  = "0.8"
+osrf-clock-plan = { workspace = true }

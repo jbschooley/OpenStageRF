@@ -1,0 +1,27 @@
+[package]
+name        = "osrf-chanplan-tables"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Host-generated channel-plan tables as firmware consts: per radio profile, the groups' channel lists and the precomputed pair advice for a rack's two radios. Data only; the firmware never runs the coordination engine. no_std."
+
+[features]
+# The hardware set the build carries (one at most; none = teensy_bench).  docs/rf/channel_plan.md §6.
+hw-teensy-bench = []
+hw-pico2-bench  = []
+hw-product      = []
+hw-visioncb-bench = []
+# Every set's tables as `all::SETS` (host tool, tests).
+all-sets        = []
+
+[dependencies]
+
+[build-dependencies]
+# Parse channel_plans/<set>/<region>/<profile>.toml (written by `cargo chanplan generate`).
+toml = "0.8"
+
+[lib]
+test    = true
+doctest = false
+bench   = false

@@ -1,0 +1,1811 @@
+From ae4db4830e0a3ded9e5d628fdcb1039e19a75e4e Mon Sep 17 00:00:00 2001
+From: Jacob Schooley <jacob@schooley.com>
+Date: Thu, 15 Oct 2026 15:25:29 -0600
+Subject: [PATCH] PROTOTYPE (local only): width-aware IM model via OpenStageRF
+ chanplan (wasm), OpenStageRF WMAS device data, optional -30 dB width
+
+Not for upstream as is: the wasm module links AGPL-3.0 code.
+---
+ packages/server/src/routes.ts                 |  36 +-
+ packages/server/test/chanplanWasm.test.ts     | 163 ++++++++
+ packages/shared/package.json                  |   3 +-
+ packages/shared/src/coordination.ts           |  24 ++
+ packages/shared/src/coordination/chanplan.ts  | 372 +++++++++++++++++
+ packages/shared/src/coordination/engine.ts    |  57 ++-
+ packages/shared/src/coordination/index.ts     |   1 +
+ packages/shared/src/plugins.ts                |   6 +
+ packages/shared/src/rf/index.ts               |  10 +
+ packages/shared/src/rf/openstagerf.ts         | 105 +++++
+ packages/shared/src/rf/types.ts               |  10 +
+ packages/shared/wasm/chanplan-wasm/Cargo.toml |  14 +
+ packages/shared/wasm/chanplan-wasm/src/lib.rs | 375 ++++++++++++++++++
+ packages/shared/wasm/chanplan_wasm.wasm       | Bin 0 -> 21103 bytes
+ packages/web/src/tabs/CoordinationTab.tsx     |   2 +
+ scripts/osrf-compare.ts                       | 177 +++++++++
+ 16 files changed, 1345 insertions(+), 10 deletions(-)
+ create mode 100644 packages/server/test/chanplanWasm.test.ts
+ create mode 100644 packages/shared/src/coordination/chanplan.ts
+ create mode 100644 packages/shared/src/rf/openstagerf.ts
+ create mode 100644 packages/shared/wasm/chanplan-wasm/Cargo.toml
+ create mode 100644 packages/shared/wasm/chanplan-wasm/src/lib.rs
+ create mode 100755 packages/shared/wasm/chanplan_wasm.wasm
+ create mode 100644 scripts/osrf-compare.ts
+
+diff --git a/packages/server/src/routes.ts b/packages/server/src/routes.ts
+index 36409a4..5f92dae 100644
+--- a/packages/server/src/routes.ts
++++ b/packages/server/src/routes.ts
+@@ -8,7 +8,15 @@ import { EXPORT_FORMATS, classifyUpload } from '@rfutils/shared';
+ import { readUpload, writeFormat, detectFormat, type FieldMapping } from '@rfutils/shared/formats';
+ import { convertLicence, generateShow } from '@rfutils/shared/pmse';
+ import type { MonitorService } from './monitor/index.js';
+-import { coordinate, coordinateRadios, analyze } from '@rfutils/shared/coordination';
++import {
++  coordinate,
++  coordinateRadios,
++  analyze,
++  createChanplan,
++  type Chanplan,
++  type ChanplanExports,
++} from '@rfutils/shared/coordination';
++import { createRequire } from 'node:module';
+ import { loadInventory, saveInventory } from './inventory/store.js';
+ import { loadCatalog } from './profiles/catalog.js';
+ import { loadPlugins, findPlugin, findPluginForModel } from './plugins/registry.js';
+@@ -186,6 +194,25 @@ export function createApiRouter(monitor: MonitorService): Router {
+    * older `{ count, params, names? }` for a homogeneous set with no equipment
+    * data. `radios` wins when both are present.
+    */
++  // PROTOTYPE: the width-aware chanplan engine (WebAssembly), loaded on first use.
++  let chanplan: Chanplan | null = null;
++  const chanplanModel = (): Chanplan => {
++    if (!chanplan) {
++      const wasmPath = createRequire(import.meta.url).resolve('@rfutils/shared/package.json')
++        .replace(/package\.json$/, 'wasm/chanplan_wasm.wasm');
++      // The server's tsconfig carries no DOM/WebAssembly lib; Node has the global at runtime.
++      const WA = (globalThis as unknown as {
++        WebAssembly: {
++          Module: new (bytes: Uint8Array) => object;
++          Instance: new (m: object, imports: object) => { exports: unknown };
++        };
++      }).WebAssembly;
++      const inst = new WA.Instance(new WA.Module(readFileSync(wasmPath)), {});
++      chanplan = createChanplan(inst.exports as ChanplanExports, { region: 'us_part15' });
++    }
++    return chanplan;
++  };
++
+   router.post('/coordinate', (req: Request, res: Response) => {
+     const params = req.body?.params as CoordinationParams | undefined;
+     if (!params || !Array.isArray(params.ranges)) {
+@@ -199,7 +226,12 @@ export function createApiRouter(monitor: MonitorService): Router {
+         return;
+       }
+       try {
+-        res.json(coordinateRadios(radios, params));
++        // `engine: 'chanplan'` swaps in the width-aware IM model; anything else is the default.
++        res.json(
++          req.body?.engine === 'chanplan'
++            ? coordinateRadios(radios, params, chanplanModel().imModel)
++            : coordinateRadios(radios, params)
++        );
+       } catch (err) {
+         res.status(500).json({ error: (err as Error).message });
+       }
+diff --git a/packages/server/test/chanplanWasm.test.ts b/packages/server/test/chanplanWasm.test.ts
+new file mode 100644
+index 0000000..f31c4f5
+--- /dev/null
++++ b/packages/server/test/chanplanWasm.test.ts
+@@ -0,0 +1,163 @@
++/**
++ * PROTOTYPE (local fit check): the width-aware chanplan engine (WebAssembly) behind the
++ * pluggable IM model, against RFutils' point model.
++ */
++import { describe, it, expect } from 'vitest';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { dirname, join } from 'node:path';
++import {
++  analyze,
++  coordinateRadios,
++  createChanplan,
++  POINT_IM_MODEL,
++  toWideCarrier,
++  type ChanplanExports,
++} from '@rfutils/shared/coordination';
++import {
++  BUILTIN_PLUGINS,
++  findMode,
++  findVariant,
++  type CoordinationParams,
++  type CoordinationRadio,
++} from '@rfutils/shared';
++
++const WASM = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'wasm', 'chanplan_wasm.wasm');
++const exportsOf = (): ChanplanExports =>
++  new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), {})
++    .exports as unknown as ChanplanExports;
++const cp = createChanplan(exportsOf(), { region: 'us_part15' });
++
++const params = (over: Partial<CoordinationParams> = {}): CoordinationParams => ({
++  ranges: [{ startMhz: 470, endMhz: 500 }],
++  stepMhz: 0.025,
++  minSpacingMhz: 0.35,
++  exclusionGuardMhz: 0.1,
++  imGuardMhz: 0.05,
++  thirdOrder: true,
++  fifthOrder: true,
++  exclusions: [],
++  locked: [],
++  seed: 1,
++  ...over,
++});
++
++function radios(pluginId: string, band: string, modeId: string, n: number, prefix: string): CoordinationRadio[] {
++  const p = BUILTIN_PLUGINS.find((x) => x.id === pluginId)!;
++  const v = findVariant(p.bandVariants, band)!;
++  const m = findMode(p.modes, modeId)!;
++  return Array.from({ length: n }, (_, i) => ({
++    name: `${prefix}${i + 1}`,
++    tuningRanges: v.ranges,
++    tuningStepKhz: p.tuningStepKhz,
++    minSpacingMhz: m.minSpacingKhz / 1000,
++    occupiedBandwidthKhz: m.occupiedBandwidthKhz ?? p.occupiedBandwidthKhz,
++    skirtBandwidthKhz: m.skirtBandwidthKhz,
++    deviceClass: m.deviceClass,
++    strategy: m.strategy,
++    productId: p.id,
++    bandCode: v.code,
++    modeId: m.id,
++  }));
++}
++
++const RIG = (): CoordinationRadio[] => [
++  ...radios('shure-ulxd', 'G50', 'standard', 4, 'ULXD-'),
++  ...radios('sennheiser-ewdx', 'Q1-9', 'standard', 2, 'EWDX-'),
++  ...radios('openstagerf-si4463', 'US-470-525', 'dual-gapless', 2, 'OSRF-'),
++];
++
++const wide = (
++  assigned: Array<{ name: string; frequencyMhz: number }>,
++  rs: CoordinationRadio[],
++  prm: CoordinationParams,
++  point = false
++) =>
++  assigned.map((a) =>
++    toWideCarrier(Math.round(a.frequencyMhz * 1000), rs.find((r) => r.name === a.name), prm, a.name, point)
++  );
++
++describe('pluggable IM model', () => {
++  it('the default model is the point model, unchanged', () => {
++    const rs = RIG();
++    expect(coordinateRadios(rs, params())).toEqual(coordinateRadios(rs, params(), POINT_IM_MODEL));
++  });
++});
++
++describe('chanplan (wasm) cross-checked against the point model', () => {
++  it('reproduces RFutils analyze() when every product is a point', () => {
++    // A set with a known 2-tx 3rd-order hit (2*471 - 470.5 = 471.5) and one clean set.
++    const prm = params({ fifthOrder: false });
++    const mic = radios('shure-ulxd', 'G50', 'standard', 1, 'm')[0]!;
++    const asCarriers = (fs: number[]) =>
++      fs.map((f, i) => toWideCarrier(f * 1000, { ...mic, name: `m${i}` }, prm, `m${i}`, true));
++    const hit = [470.5, 471.0, 471.5];
++    const clean = [470.3, 471.0, 472.6, 475.1];
++    const im = (fs: number[]) =>
++      cp.assess(asCarriers(fs)).conflicts.filter((c) => c.kind !== 'tx-tx').length > 0;
++    expect(im(hit)).toBe(analyze(hit, prm).conflicts.some((c) => c.kind.startsWith('im')));
++    expect(im(clean)).toBe(analyze(clean, prm).conflicts.some((c) => c.kind.startsWith('im')));
++    expect(im(hit)).toBe(true);
++    expect(im(clean)).toBe(false);
++  });
++
++  it('finds no point-model conflict in what the point engine placed', () => {
++    const rs = RIG();
++    const prm = params();
++    const r = coordinateRadios(rs, prm);
++    expect(r.placed).toBe(rs.length);
++    expect(cp.assess(wide(r.assigned, rs, prm, true)).conflicts.filter((c) => c.kind !== 'tx-tx')).toEqual([]);
++  });
++});
++
++describe('width-aware products', () => {
++  it('a 3rd-order product of two 1.3 MHz carriers reaches a mic 1.5 MHz from its centre', () => {
++    const prm = params();
++    const [o1, o2] = radios('openstagerf-si4463', 'US-470-525', 'dual-gapless', 2, 'O');
++    const mic = radios('shure-ulxd', 'G50', 'standard', 1, 'M')[0]!;
++    // 2*482 - 480 = 484 MHz, spanning 2*1.3 + 1.3 = 3.9 MHz (482.05-485.95); mic at 485.5.
++    const set = [
++      toWideCarrier(480_000, o1, prm),
++      toWideCarrier(482_000, o2, prm),
++      toWideCarrier(485_500, mic, prm),
++    ];
++    const pointSet = set.map((c, i) =>
++      toWideCarrier(c.centreKhz, [o1, o2, mic][i], prm, c.name, true)
++    );
++    expect(cp.assess(pointSet).conflicts.filter((c) => c.kind !== 'tx-tx')).toEqual([]);
++    const hits = cp.assess(set).conflicts.filter((c) => c.kind === 'im3-2tx' && c.victim === 2);
++    expect(hits).toHaveLength(1);
++    expect(hits[0]!.productLoMhz).toBeCloseTo(482.05, 3);
++    expect(hits[0]!.productHiMhz).toBeCloseTo(485.95, 3);
++  });
++
++  it('the point engine leaves wide-product hits in a mixed rig; the width-aware model does not', () => {
++    const rs = RIG();
++    const prm = params();
++    const pt = coordinateRadios(rs, prm);
++    expect(cp.assess(wide(pt.assigned, rs, prm)).conflicts.filter((c) => c.kind !== 'tx-tx').length).toBeGreaterThan(0);
++    const wa = coordinateRadios(rs, prm, cp.imModel);
++    expect(cp.assess(wide(wa.assigned, rs, prm)).conflicts.filter((c) => c.kind !== 'tx-tx')).toEqual([]);
++    for (const a of wa.assigned.filter((x) => x.name.startsWith('OSRF'))) {
++      expect(cp.place('si4463_dual_gapless', 'us_part15', a.frequencyMhz).ok).toBe(true);
++    }
++  });
++});
++
++describe('placement rules (chanplan region tables)', () => {
++  it('refuses a WMAS carrier across a TV channel edge and below the 470 MHz floor', () => {
++    expect(cp.place('si4463_dual_gapless', 'us_part15', 476.0).reason).toMatch(/straddles/);
++    expect(cp.place('si4463_dual_gapless', 'us_part15', 470.5).reason).toMatch(/470/);
++    const ok = cp.place('si4463_dual_gapless', 'us_part15', 473.0);
++    expect(ok.ok).toBe(true);
++    expect(ok.tvChannel).toBe(14);
++  });
++
++  it('best_set is deterministic and places inside the window', () => {
++    const a = cp.bestSet({ dev: 'si4463_dual_gapless', region: 'us_part15', windowMhz: [470, 488], maxN: 3 });
++    const b = cp.bestSet({ dev: 'si4463_dual_gapless', region: 'us_part15', windowMhz: [470, 488], maxN: 3 });
++    expect(a).toEqual(b);
++    expect(a.centresMhz.length).toBe(3);
++    for (const f of a.centresMhz) expect(f - 0.65).toBeGreaterThanOrEqual(470);
++  });
++});
+diff --git a/packages/shared/package.json b/packages/shared/package.json
+index a145f57..e810b92 100644
+--- a/packages/shared/package.json
++++ b/packages/shared/package.json
+@@ -25,7 +25,8 @@
+     "./rf": {
+       "types": "./dist/rf/index.d.ts",
+       "default": "./dist/rf/index.js"
+-    }
++    },
++    "./package.json": "./package.json"
+   },
+   "scripts": {
+     "gen:templates": "node scripts/gen-templates.mjs",
+diff --git a/packages/shared/src/coordination.ts b/packages/shared/src/coordination.ts
+index 201f6d6..685a891 100644
+--- a/packages/shared/src/coordination.ts
++++ b/packages/shared/src/coordination.ts
+@@ -39,6 +39,12 @@ export interface CoordinationParams {
+    * identical results. Defaults to a fixed value.
+    */
+   seed?: number;
++  /**
++   * Which width a product's span is built from in the width-aware IM model:
++   * the occupied width (default) or the -30 dB width. Ignored by the default
++   * point model, which treats every product as a single frequency.
++   */
++  widthBasis?: 'occupied' | 'skirt';
+ }
+ 
+ /**
+@@ -76,6 +82,24 @@ export interface CoordinationRadio {
+    * a substitute for it.
+    */
+   occupiedBandwidthKhz?: number;
++  /**
++   * Width at -30 dB below the peak, kHz. Optional; only the width-aware IM model
++   * reads it (when `CoordinationParams.widthBasis` is `skirt`), and it falls back
++   * to `occupiedBandwidthKhz` when absent.
++   */
++  skirtBandwidthKhz?: number;
++  /**
++   * Regulatory class of the carrier. `wmas` marks a wideband multichannel
++   * system (one carrier of up to 6 MHz carrying many audio channels). Optional,
++   * reporting only; defaults to a single-channel device.
++   */
++  deviceClass?: 'single' | 'wmas';
++  /**
++   * Edge-to-edge clearances this radio's receiver needs (victim side), kHz, read
++   * only by the width-aware IM model. A product kind left undefined uses the
++   * model's default for it; `null` turns that kind off for this victim.
++   */
++  imGuardsKhz?: Partial<Record<'txTx' | 'im3x2' | 'im3x3' | 'im5x2' | 'im5x3' | 'im7x2', number | null>>;
+   /** How this radio expects carriers to be laid out. Defaults to `im-search`. */
+   strategy?: 'im-search' | 'equidistant';
+   /** Product plugin id, for reporting. */
+diff --git a/packages/shared/src/coordination/chanplan.ts b/packages/shared/src/coordination/chanplan.ts
+new file mode 100644
+index 0000000..5a4cb65
+--- /dev/null
++++ b/packages/shared/src/coordination/chanplan.ts
+@@ -0,0 +1,372 @@
++/**
++ * Width-aware intermodulation, backed by the OpenStageRF `chanplan` engine
++ * compiled to WebAssembly — PROTOTYPE for a local fit check.
++ *
++ * The default model ({@link POINT_IM_MODEL}) treats every IM product as one
++ * frequency. That is right for 200 kHz analogue and narrowband digital mics,
++ * whose products are narrow too. It is not right for a wideband (WMAS) carrier:
++ * a product `sum(k_i * f_i)` of carriers with widths `W_i` occupies
++ * `sum(|k_i| * W_i)`, so `2*f1 - f2` of two 1.3 MHz carriers is 3.9 MHz wide
++ * and can sit on a mic whose centre is 1.9 MHz from the product's centre.
++ *
++ * Mapping used here (the "hybrid" basis):
++ *   - single-channel radios: products treated as points (as WWB does), victim
++ *     span = occupied width, victim guard = `imGuardMhz - occupied/2`, so a
++ *     mic-only set gives exactly the point model's answer (up to equality);
++ *   - WMAS radios: products take the carrier's occupied width (or its -30 dB
++ *     width when `params.widthBasis === 'skirt'`), victim guards default to the
++ *     OpenStageRF design values (tx-tx 300 kHz, 3rd order 100 kHz, 2-tx 5th 0,
++ *     edge to edge), overridable per radio by `imGuardsKhz`.
++ *
++ * Nothing here imports a Node builtin: the caller instantiates the module (from
++ * a fetch in the browser, from a file on the server) and passes its exports.
++ */
++
++import type { CoordinationParams, CoordinationRadio } from '../coordination.js';
++import type { ImModel, PlacedCarrier } from './engine.js';
++
++/** The raw C-ABI exports of `chanplan_wasm.wasm`. All numbers are f64; frequencies in Hz. */
++export interface ChanplanExports {
++  memory: { buffer: ArrayBuffer };
++  cp_in(): number;
++  cp_out(): number;
++  cp_in_len(): number;
++  cp_out_len(): number;
++  cp_assess(n: number, nChosen: number, basis: number): number;
++  cp_margin_involving(n: number, idx: number, basis: number): number;
++  cp_place(dev: number, region: number, centreHz: number, nExcl: number): number;
++  cp_best_set(
++    dev: number,
++    region: number,
++    winLoHz: number,
++    winHiHz: number,
++    stepHz: number,
++    nFixed: number,
++    nExcl: number,
++    maxN: number,
++    budget: number,
++    basis: number
++  ): number;
++}
++
++/** Order of the built-ins in `osrf_chanplan::device::BUILTIN`. */
++export const CHANPLAN_DEVICES = [
++  'si4463_dual_gapless',
++  'si4463_narrow',
++  'fg23_4g1m',
++  'fg23_4g2m',
++  'fg23_2g2m',
++] as const;
++/** Order of `osrf_chanplan::region::REGIONS`. */
++export const CHANPLAN_REGIONS = ['us_part15', 'us_part15_hawaii', 'us_part74'] as const;
++
++export const PLACE_REFUSALS = [
++  'ok',
++  'not tunable',
++  'occupied edge below the device minimum (470.000 MHz)',
++  'off raster',
++  'outside every band segment',
++  'class not allowed in this segment',
++  'too wide for this segment',
++  'WMAS carrier straddles a TV channel edge',
++  'excluded TV channel',
++  'too close to a forbidden span',
++] as const;
++
++const KINDS = ['tx-tx', 'im3-2tx', 'im3-3tx', 'im5-2tx', 'im5-3tx', 'im7-2tx'] as const;
++export type WideConflictKind = (typeof KINDS)[number];
++
++const BASIS = { occupied: 0, skirt: 1, point: 2 } as const;
++const REC = 10;
++
++/** One carrier as the width-aware engine sees it. Guards in kHz; null = that kind off. */
++export interface WideCarrier {
++  name: string;
++  centreKhz: number;
++  occupiedKhz: number;
++  /** Width the products of this carrier take, kHz (0 falls back to occupied; 0.001 = a point). */
++  productWidthKhz: number;
++  wmas: boolean;
++  guards: {
++    txTx: number;
++    im3x2: number | null;
++    im3x3: number | null;
++    im5x2: number | null;
++    im5x3: number | null;
++    im7x2: number | null;
++  };
++}
++
++export interface WideConflict {
++  kind: WideConflictKind;
++  /** Source carrier indices with their coefficients, e.g. [[0, 2], [3, -1]]. */
++  sources: Array<[number, number]>;
++  victim: number;
++  productLoMhz: number;
++  productHiMhz: number;
++  /** Product centre, MHz (the point a point model would check). */
++  productCentreMhz: number;
++  gapKhz: number;
++  guardKhz: number;
++  marginKhz: number;
++  message: string;
++}
++
++/** OpenStageRF's own default guards (core/chanplan `OSRF_GUARDS`), kHz, edge to edge. */
++export const OSRF_GUARDS_KHZ: WideCarrier['guards'] = {
++  txTx: 300,
++  im3x2: 100,
++  im3x3: 100,
++  im5x2: 0,
++  im5x3: null,
++  im7x2: null,
++};
++
++/**
++ * A radio (or a bare locked frequency) as a {@link WideCarrier}, using the hybrid basis.
++ * `pointEquivalent` maps every carrier, WMAS included, onto the point model instead (products
++ * as points, `imGuardMhz` centre to centre): chanplan then reproduces RFutils' own check, which
++ * is how the adapter is cross-checked.
++ */
++export function toWideCarrier(
++  khz: number,
++  radio: CoordinationRadio | undefined,
++  params: CoordinationParams,
++  name?: string,
++  pointEquivalent = false
++): WideCarrier {
++  const occ = radio?.occupiedBandwidthKhz ?? 0;
++  const wmas = !pointEquivalent && radio?.deviceClass === 'wmas';
++  const imGuard = Math.round(params.imGuardMhz * 1000);
++  const on3 = params.thirdOrder;
++  const on5 = params.fifthOrder;
++  let guards: WideCarrier['guards'];
++  if (wmas) {
++    guards = {
++      ...OSRF_GUARDS_KHZ,
++      im3x2: on3 ? OSRF_GUARDS_KHZ.im3x2 : null,
++      im3x3: on3 ? OSRF_GUARDS_KHZ.im3x3 : null,
++      im5x2: on5 ? OSRF_GUARDS_KHZ.im5x2 : null,
++    };
++  } else {
++    // Victim edge guard that reproduces the point model's centre rule |p - c| >= imGuard.
++    const g = imGuard - occ / 2;
++    guards = {
++      txTx: 0,
++      im3x2: on3 ? g : null,
++      im3x3: on3 ? g : null,
++      im5x2: on5 ? g : null,
++      im5x3: null,
++      im7x2: null,
++    };
++  }
++  const o = pointEquivalent ? undefined : radio?.imGuardsKhz;
++  if (o) {
++    for (const k of Object.keys(o) as Array<keyof WideCarrier['guards']>) {
++      const v = o[k];
++      if (v === undefined) continue;
++      if (k === 'txTx') guards.txTx = v ?? 0;
++      else guards[k] = v;
++    }
++  }
++  const productWidthKhz = wmas
++    ? params.widthBasis === 'skirt'
++      ? (radio?.skirtBandwidthKhz ?? occ)
++      : occ
++    : 0.001; // a point (1 Hz): narrowband products as WWB treats them
++  return {
++    name: name ?? radio?.name ?? `${(khz / 1000).toFixed(3)} MHz`,
++    centreKhz: khz,
++    occupiedKhz: occ,
++    productWidthKhz,
++    wmas: radio?.deviceClass === 'wmas',
++    guards,
++  };
++}
++
++/** The chanplan built-in device for an OpenStageRF radio, by its RFutils mode id. */
++export function chanplanDeviceFor(
++  radio: CoordinationRadio
++): (typeof CHANPLAN_DEVICES)[number] | undefined {
++  const byMode: Record<string, (typeof CHANPLAN_DEVICES)[number]> = {
++    'openstagerf-si4463/dual-gapless': 'si4463_dual_gapless',
++    'openstagerf-si4463/narrow': 'si4463_narrow',
++    'openstagerf-fg23/4g1m': 'fg23_4g1m',
++    'openstagerf-fg23/4g2m': 'fg23_4g2m',
++    'openstagerf-fg23/2g2m': 'fg23_2g2m',
++  };
++  return byMode[`${radio.productId}/${radio.modeId}`];
++}
++
++/**
++ * Load the exports of an instantiated `chanplan_wasm.wasm` into a typed helper.
++ * With `region`, the IM model also refuses an OpenStageRF candidate that region's rules refuse
++ * (TV-channel fit for WMAS, the device's tuning and 470 MHz edge, excluded TV channels).
++ */
++export function createChanplan(
++  ex: ChanplanExports,
++  opts: { region?: (typeof CHANPLAN_REGIONS)[number]; excludedTv?: number[] } = {}
++) {
++  const inBuf = (): Float64Array => new Float64Array(ex.memory.buffer, ex.cp_in(), ex.cp_in_len());
++  const outBuf = (): Float64Array =>
++    new Float64Array(ex.memory.buffer, ex.cp_out(), ex.cp_out_len());
++  const g = (x: number | null): number => (x === null ? NaN : x * 1000);
++
++  const write = (cs: WideCarrier[], at = 0): void => {
++    const b = inBuf();
++    cs.forEach((c, i) => {
++      const o = at + i * REC;
++      b[o] = Math.round(c.centreKhz * 1000);
++      b[o + 1] = Math.round(c.occupiedKhz * 1000);
++      // The engine's "skirt" slot carries the product width (basis 1 reads it).
++      b[o + 2] = Math.max(1, Math.round(c.productWidthKhz * 1000));
++      b[o + 3] = c.guards.txTx * 1000;
++      b[o + 4] = g(c.guards.im3x2);
++      b[o + 5] = g(c.guards.im3x3);
++      b[o + 6] = g(c.guards.im5x2);
++      b[o + 7] = g(c.guards.im5x3);
++      b[o + 8] = g(c.guards.im7x2);
++      b[o + 9] = c.wmas ? 1 : 0;
++    });
++  };
++
++  /** Every conflict (margin < 0) in a set. Products use each carrier's `productWidthKhz`. */
++  function assess(cs: WideCarrier[]): { conflicts: WideConflict[]; worstMarginKhz: number } {
++    write(cs);
++    ex.cp_assess(cs.length, cs.length, BASIS.skirt);
++    const o = outBuf();
++    const worst = o[0]! / 1000;
++    const n = o[2]!;
++    const conflicts: WideConflict[] = [];
++    for (let t = 0; t < n; t++) {
++      const v = o.slice(3 + t * 14, 3 + (t + 1) * 14);
++      const kind = KINDS[v[0]!]!;
++      const ns = v[7]!;
++      const sources: Array<[number, number]> = [];
++      for (let k = 0; k < ns; k++) sources.push([v[4 + k]!, kind === 'tx-tx' ? 1 : v[1 + k]!]);
++      const victim = v[8]!;
++      const lo = v[9]! / 1e6;
++      const hi = v[10]! / 1e6;
++      const expr =
++        kind === 'tx-tx'
++          ? `${cs[sources[0]![0]]!.name} and ${cs[victim]!.name} too close`
++          : sources
++              .map(([s, k], i) => {
++                const sign = k < 0 ? ' − ' : i === 0 ? '' : ' + ';
++                const mag = Math.abs(k) === 1 ? '' : `${Math.abs(k)}·`;
++                return `${sign}${mag}${cs[s]!.name}`;
++              })
++              .join('');
++      conflicts.push({
++        kind,
++        sources,
++        victim,
++        productLoMhz: lo,
++        productHiMhz: hi,
++        productCentreMhz: (lo + hi) / 2,
++        gapKhz: v[11]! / 1000,
++        guardKhz: v[12]! / 1000,
++        marginKhz: v[13]! / 1000,
++        message:
++          kind === 'tx-tx'
++            ? `${expr}: edge gap ${v[11]! / 1000} kHz < guard ${v[12]! / 1000} kHz`
++            : `${kind} ${expr} spans ${lo.toFixed(3)}–${hi.toFixed(3)} MHz, ` +
++              `${v[13]! < 0 ? 'hits' : 'clears'} ${cs[victim]!.name} (margin ${v[13]! / 1000} kHz)`,
++      });
++    }
++    return { conflicts, worstMarginKhz: worst };
++  }
++
++  /** Smallest margin (kHz) of the terms involving the last carrier, stopping below 0. */
++  function marginOfLast(cs: WideCarrier[]): number {
++    write(cs);
++    return ex.cp_margin_involving(cs.length, cs.length - 1, BASIS.skirt) / 1000;
++  }
++
++  /** May built-in device `dev` sit at `centreMhz` in `region` (rules, tuning, TV channel fit)? */
++  function place(
++    dev: (typeof CHANPLAN_DEVICES)[number],
++    region: (typeof CHANPLAN_REGIONS)[number],
++    centreMhz: number,
++    excludedTv: number[] = []
++  ): { ok: boolean; reason: string; tvChannel: number; powerMw: number } {
++    const b = inBuf();
++    excludedTv.forEach((c, i) => (b[i] = c));
++    const code = ex.cp_place(
++      CHANPLAN_DEVICES.indexOf(dev),
++      CHANPLAN_REGIONS.indexOf(region),
++      Math.round(centreMhz * 1e6),
++      excludedTv.length
++    );
++    const o = outBuf();
++    return {
++      ok: code === 0,
++      reason: PLACE_REFUSALS[code] ?? `code ${code}`,
++      tvChannel: code === 0 ? o[0]! : 0,
++      powerMw: code === 0 ? o[1]! : 0,
++    };
++  }
++
++  /**
++   * chanplan's own deterministic search: the best set of one OpenStageRF device in a window,
++   * among fixed carriers (other systems), with the region's rules applied.
++   */
++  function bestSet(opts: {
++    dev: (typeof CHANPLAN_DEVICES)[number];
++    region: (typeof CHANPLAN_REGIONS)[number];
++    windowMhz: [number, number];
++    stepKhz?: number;
++    fixed?: WideCarrier[];
++    excludedTv?: number[];
++    maxN: number;
++    budget?: number;
++    widthBasis?: 'occupied' | 'skirt';
++  }): { centresMhz: number[]; worstMarginKhz: number; exhaustive: boolean; candidates: number } {
++    const fixed = opts.fixed ?? [];
++    write(fixed);
++    const ex2 = opts.excludedTv ?? [];
++    const b = inBuf();
++    ex2.forEach((c, i) => (b[fixed.length * REC + i] = c));
++    // The fixed carriers' records carry their product width in the skirt slot, so the search
++    // runs on the skirt basis; an OSRF device's own skirt is its -30 dB width, which is the
++    // 'skirt' choice. For 'occupied' the search uses the occupied basis for every carrier.
++    const basis = opts.widthBasis === 'skirt' ? BASIS.skirt : BASIS.occupied;
++    const n = ex.cp_best_set(
++      CHANPLAN_DEVICES.indexOf(opts.dev),
++      CHANPLAN_REGIONS.indexOf(opts.region),
++      Math.round(opts.windowMhz[0] * 1e6),
++      Math.round(opts.windowMhz[1] * 1e6),
++      Math.round((opts.stepKhz ?? 25) * 1000),
++      fixed.length,
++      ex2.length,
++      opts.maxN,
++      opts.budget ?? 2_000_000,
++      basis
++    );
++    const o = outBuf();
++    return {
++      centresMhz: Array.from(o.slice(5, 5 + n)).map((h) => h / 1e6),
++      worstMarginKhz: o[1]! / 1000,
++      exhaustive: o[2] === 1,
++      candidates: o[4]!,
++    };
++  }
++
++  /** The width-aware IM model for {@link coordinateRadios}. */
++  const imModel: ImModel = {
++    id: 'chanplan-width-aware',
++    compatible(khz: number, radio: CoordinationRadio, placed: PlacedCarrier[], params) {
++      const dev = opts.region ? chanplanDeviceFor(radio) : undefined;
++      if (dev && opts.region && !place(dev, opts.region, khz / 1000, opts.excludedTv).ok) {
++        return false;
++      }
++      const cs = placed.map((p) => toWideCarrier(p.khz, p.radio, params));
++      cs.push(toWideCarrier(khz, radio, params));
++      return marginOfLast(cs) >= 0;
++    },
++  };
++
++  return { assess, marginOfLast, place, bestSet, imModel };
++}
++
++export type Chanplan = ReturnType<typeof createChanplan>;
+diff --git a/packages/shared/src/coordination/engine.ts b/packages/shared/src/coordination/engine.ts
+index 4fc6e5a..3cc23d7 100644
+--- a/packages/shared/src/coordination/engine.ts
++++ b/packages/shared/src/coordination/engine.ts
+@@ -162,8 +162,51 @@ interface Placed {
+   khz: number;
+   spacing: number;
+   halfBw: number;
++  /** The radio placed here; undefined for a locked frequency (no equipment data). */
++  radio?: CoordinationRadio;
+ }
+ 
++/** A carrier already placed, as an {@link ImModel} sees it. */
++export interface PlacedCarrier {
++  /** Centre, kHz. */
++  khz: number;
++  /** The radio on it; undefined for a locked frequency with no equipment data. */
++  radio?: CoordinationRadio;
++}
++
++/**
++ * The intermodulation check the search asks before taking a candidate.
++ *
++ * The default, {@link POINT_IM_MODEL}, treats every product as a single
++ * frequency and keeps it `imGuardMhz` from every carrier centre — the classic
++ * narrowband model. An alternative model (for example one that gives products
++ * the width of their sources) plugs in here without touching the search.
++ */
++export interface ImModel {
++  /** Short id for notes and reporting. */
++  id: string;
++  /** May a carrier for `radio` at `khz` join `placed` without an IM conflict? */
++  compatible(
++    khz: number,
++    radio: CoordinationRadio,
++    placed: PlacedCarrier[],
++    params: CoordinationParams
++  ): boolean;
++}
++
++/** Products as points, `imGuardMhz` centre to centre: the behaviour before IM models existed. */
++export const POINT_IM_MODEL: ImModel = {
++  id: 'point',
++  compatible: (khz, _radio, placed, params) =>
++    imCompatible(
++      khz,
++      placed.map((p) => p.khz),
++      toKhz(params.imGuardMhz),
++      params.thirdOrder,
++      params.fifthOrder
++    ),
++};
++
+ function prepareRadios(radios: CoordinationRadio[], params: CoordinationParams): PreparedRadio[] {
+   const guard = toKhz(params.exclusionGuardMhz);
+   const exclusions = params.exclusions.map((r) => ({
+@@ -239,18 +282,17 @@ function greedyAssign(
+   locked: Placed[],
+   candMode: number,
+   rand: () => number,
+-  params: CoordinationParams
++  params: CoordinationParams,
++  model: ImModel
+ ): Map<number, number> {
+-  const imGuard = toKhz(params.imGuardMhz);
+   const placed: Placed[] = [...locked];
+   const out = new Map<number, number>();
+   for (const r of order) {
+-    const carriers = placed.map((p) => p.khz);
+     for (const f of orderCandidates(r.candidates, candMode, rand)) {
+       if (!separationOk(f, r.halfBw, r.spacing, placed)) continue;
+-      if (!imCompatible(f, carriers, imGuard, params.thirdOrder, params.fifthOrder)) continue;
++      if (!model.compatible(f, r.radio, placed, params)) continue;
+       out.set(r.index, f);
+-      placed.push({ khz: f, spacing: r.spacing, halfBw: r.halfBw });
++      placed.push({ khz: f, spacing: r.spacing, halfBw: r.halfBw, radio: r.radio });
+       break;
+     }
+   }
+@@ -341,7 +383,8 @@ function equidistantAssign(
+  */
+ export function coordinateRadios(
+   radios: CoordinationRadio[],
+-  params: CoordinationParams
++  params: CoordinationParams,
++  model: ImModel = POINT_IM_MODEL
+ ): CoordinationResult {
+   const prepared = prepareRadios(radios, params);
+   const locked: Placed[] = params.locked.map((f) => ({
+@@ -389,7 +432,7 @@ export function coordinateRadios(
+ 
+     outer: for (const order of radioOrders) {
+       for (let candMode = 0; candMode < 6; candMode++) {
+-        const got = greedyAssign(order, locked, candMode, rand, params);
++        const got = greedyAssign(order, locked, candMode, rand, params, model);
+         if (got.size > best.size) best = got;
+         if (best.size >= radios.length) break outer;
+       }
+diff --git a/packages/shared/src/coordination/index.ts b/packages/shared/src/coordination/index.ts
+index b88178c..2b6cc5b 100644
+--- a/packages/shared/src/coordination/index.ts
++++ b/packages/shared/src/coordination/index.ts
+@@ -1,2 +1,3 @@
+ /** Frequency coordination engine. Imported as `@rfutils/shared/coordination`. */
+ export * from './engine.js';
++export * from './chanplan.js';
+diff --git a/packages/shared/src/plugins.ts b/packages/shared/src/plugins.ts
+index 26680ba..50713de 100644
+--- a/packages/shared/src/plugins.ts
++++ b/packages/shared/src/plugins.ts
+@@ -59,6 +59,8 @@ export interface ProductPlugin {
+    * ~175 kHz but needs roughly 1.85 MHz between compatible channels.
+    */
+   occupiedBandwidthKhz: number;
++  /** Width at -30 dB, kHz, when known (optional; read by the width-aware IM model). */
++  skirtBandwidthKhz?: number;
+   /**
+    * Minimum carrier-to-carrier spacing, MHz — the figure coordination actually
+    * uses. Derived from the default (first) entry in `modes` when the product has
+@@ -157,6 +159,9 @@ const RAW_PLUGINS: ProductPlugin[] = [
+   { id: 'mipro-act', manufacturer: 'MiPro', model: 'ACT series', category: 'mic', tuningStepKhz: 25, occupiedBandwidthKhz: 200, recommendedSpacingMhz: 0.4, defaultBandPresetId: 'uk-uhf-core', verified: false, notes: 'RCS2.Net over proprietary ACT-BUS; Dante on some ACT-7x. Coordinate + export.' },
+   { id: 'dpa-nseries', manufacturer: 'DPA', model: 'N-Series (N-DR1)', category: 'mic', tuningStepKhz: 25, occupiedBandwidthKhz: 200, recommendedSpacingMhz: 0.35, defaultBandPresetId: 'uk-uhf-core', bands: [{ startMhz: 470, endMhz: 870 }], verified: false, notes: '470–870 MHz. DPA Audio Controller (PC/Mac) for control/monitoring + frequency management. Proprietary; coordinate + export.' },
+   { id: 'deity-theos', manufacturer: 'Deity', model: 'Theos', category: 'mic', tuningStepKhz: 25, occupiedBandwidthKhz: 200, recommendedSpacingMhz: 0.4, defaultBandPresetId: 'uk-uhf-core', bands: [{ startMhz: 550, endMhz: 663 }], verified: false, notes: '550–663 MHz (region-dependent). Control + its own coordination via the Sidus Audio phone app (app/Bluetooth) — not an open network; coordinate + export.' },
++  // --- OpenStageRF (PROTOTYPE, local fit check): wideband WMAS IEM carriers, coordinate + export ---
++  { id: 'openstagerf-si4463', manufacturer: 'OpenStageRF', model: 'WMAS IEM rack (Si4463 radio)', category: 'iem', tuningStepKhz: 25, occupiedBandwidthKhz: 1300, recommendedSpacingMhz: 1.6, defaultBandPresetId: 'us-uhf-core', verified: false, notes: 'One wide carrier per radio carrying stereo IEM mixes. Prototype entry.' },
++  { id: 'openstagerf-fg23', manufacturer: 'OpenStageRF', model: 'WMAS IEM rack (EFR32FG23 radio)', category: 'iem', tuningStepKhz: 25, occupiedBandwidthKhz: 1000, recommendedSpacingMhz: 1.3, defaultBandPresetId: 'us-uhf-core', verified: false, notes: 'One wide carrier per radio carrying stereo IEM mixes. Prototype entry; widths provisional.' },
+   { id: 'audiotechnica-5000', manufacturer: 'Audio-Technica', model: '5000 series', category: 'mic', tuningStepKhz: 25, occupiedBandwidthKhz: 200, recommendedSpacingMhz: 0.4, defaultBandPresetId: 'uk-uhf-core', verified: false },
+ ];
+ 
+@@ -179,6 +184,7 @@ function applyRfData(p: ProductPlugin): ProductPlugin {
+     ...p,
+     tuningStepKhz: rf.tuningStepKhz,
+     occupiedBandwidthKhz: primary?.occupiedBandwidthKhz ?? p.occupiedBandwidthKhz,
++    skirtBandwidthKhz: primary?.skirtBandwidthKhz ?? p.skirtBandwidthKhz,
+     recommendedSpacingMhz: primary ? primary.minSpacingKhz / 1000 : p.recommendedSpacingMhz,
+     bandVariants: rf.bandVariants.length ? rf.bandVariants : undefined,
+     modes: rf.modes,
+diff --git a/packages/shared/src/rf/index.ts b/packages/shared/src/rf/index.ts
+index db272c2..6e46ad9 100644
+--- a/packages/shared/src/rf/index.ts
++++ b/packages/shared/src/rf/index.ts
+@@ -47,12 +47,19 @@ import {
+   WISYCOM_MODES,
+   WISYCOM_TUNING_STEP_KHZ,
+ } from './wisycom.js';
++import {
++  OSRF_FG23_BANDS,
++  OSRF_FG23_MODES,
++  OSRF_SI4463_BANDS,
++  OSRF_SI4463_MODES,
++} from './openstagerf.js';
+ 
+ export * from './types.js';
+ export * from './shure.js';
+ export * from './sennheiser.js';
+ export * from './lectrosonics.js';
+ export * from './wisycom.js';
++export * from './openstagerf.js';
+ 
+ /** Everything the coordination engine needs to know about one product's RF. */
+ export interface ProductRfData {
+@@ -140,6 +147,9 @@ export const PRODUCT_RF_DATA: Record<string, ProductRfData> = {
+     modes: WISYCOM_MODES,
+     tuningStepKhz: WISYCOM_TUNING_STEP_KHZ,
+   },
++
++  'openstagerf-si4463': { bandVariants: OSRF_SI4463_BANDS, modes: OSRF_SI4463_MODES, tuningStepKhz: 25 },
++  'openstagerf-fg23': { bandVariants: OSRF_FG23_BANDS, modes: OSRF_FG23_MODES, tuningStepKhz: 25 },
+ };
+ 
+ /**
+diff --git a/packages/shared/src/rf/openstagerf.ts b/packages/shared/src/rf/openstagerf.ts
+new file mode 100644
+index 0000000..1cdbc7f
+--- /dev/null
++++ b/packages/shared/src/rf/openstagerf.ts
+@@ -0,0 +1,105 @@
++/**
++ * OpenStageRF wideband (WMAS) IEM carriers — PROTOTYPE data for a local fit check.
++ *
++ * One OpenStageRF rack radio sends one wide carrier that carries one or more
++ * stereo mixes. The carriers are constant-envelope GFSK, 0.9 to 2.1 MHz wide,
++ * which is what makes them interesting to an IM engine built for 200 kHz mics:
++ * a third-order product of two such carriers spans 2*W1 + W2, several MHz.
++ *
++ * Figures come from the OpenStageRF channel-plan engine's device table
++ * (`core/chanplan/src/device.rs`, 2026-10-15). None is a vendor-doc figure in
++ * this catalog's sense: the Si4463 widths are a declared bandwidth checked by a
++ * simulated mask, and the FG23 widths are an RSSI sweep on an xG28 bench board.
++ * So every mode is `derived` and the plugins stay unverified.
++ *
++ * Tuning: the ranges below are carrier CENTRES a US Part 15 rig may use with the
++ * occupied edge kept at or above 470.000 MHz (an OpenStageRF policy, not a
++ * rule) and inside TV 14-36 or the 657-663 MHz duplex gap. A WMAS carrier must
++ * also lie inside one 6 MHz TV channel (47 CFR 15.236(f)(2)); this catalog has
++ * no way to say that, so the width-aware engine's placement check enforces it.
++ */
++
++import type { BandVariant, Provenance, RfMode } from './types.js';
++
++const RETRIEVED = '2026-10-15';
++
++const SI4463_SRC: Provenance = {
++  basis: 'derived',
++  source: 'OpenStageRF core/chanplan device.rs; PLATFORM_PLAN D11, docs/regulatory/wmas_mask_check.md',
++  retrieved: RETRIEVED,
++  note: 'Declared bandwidth with a simulated ETSI EN 300 422-1 Fig. 3 mask pass; -30 dB width taken as the declared width; not measured on an analyser.',
++};
++
++const FG23_SRC: Provenance = {
++  basis: 'derived',
++  source: 'OpenStageRF core/chanplan device.rs; OpenStageRF-Hardware docs/zg28_bench.md',
++  retrieved: RETRIEVED,
++  note: 'RSSI sweep on an xG28 bench board (provisional), not a mask measurement.',
++};
++
++const DESIGN: Provenance = {
++  basis: 'assumed',
++  source: 'OpenStageRF core/chanplan OSRF_GUARDS',
++  retrieved: RETRIEVED,
++  note: 'Occupied width + 300 kHz edge-to-edge tx-tx guard; a design value, not a measurement.',
++};
++
++const mode = (
++  id: string,
++  name: string,
++  occupiedKhz: number,
++  skirtKhz: number,
++  bw: Provenance,
++  notes: string
++): RfMode => ({
++  id,
++  name,
++  minSpacingKhz: occupiedKhz + 300,
++  occupiedBandwidthKhz: occupiedKhz,
++  skirtBandwidthKhz: skirtKhz,
++  deviceClass: 'wmas',
++  strategy: 'im-search',
++  spacing: DESIGN,
++  bandwidth: bw,
++  skirt: bw,
++  notes,
++});
++
++export const OSRF_SI4463_MODES: RfMode[] = [
++  mode('dual-gapless', 'dual_gapless (2 stereo mixes)', 1300, 1300, SI4463_SRC,
++    '4-GFSK 495 ksym/s, h 0.25, BT 0.5. The bench radio every rack and pack runs today.'),
++  mode('narrow', 'narrow (1 stereo mix)', 900, 900, SI4463_SRC, '4-GFSK 330 ksym/s, h 0.25.'),
++];
++
++export const OSRF_FG23_MODES: RfMode[] = [
++  mode('4g1m', '4-GFSK 1 Mb/s (2 stereo mixes)', 1000, 1450, FG23_SRC,
++    'h 0.33. Bench 99 % 0.90-0.975 MHz, -30 dB 1.35-1.45 MHz.'),
++  mode('4g2m', '4-GFSK 2 Mb/s (4 stereo mixes)', 1300, 2200, FG23_SRC,
++    'h 0.215 BT 0.7. Bench 99 % ~1.3 MHz, -30 dB ~2.2 MHz.'),
++  mode('2g2m', '2-GFSK 2 Mb/s', 2100, 3200, FG23_SRC,
++    '+-450 kHz deviation; the FG23 data sheet caps deviation below 557 MHz, so use the 557+ variant.'),
++];
++
++const variant = (code: string, ranges: Array<[number, number]>, notes: string): BandVariant => ({
++  code,
++  ranges: ranges.map(([startMhz, endMhz]) => ({ startMhz, endMhz })),
++  regions: ['US'],
++  notes,
++  provenance: {
++    basis: 'derived',
++    source: 'OpenStageRF core/chanplan device.rs (synthesizer ranges) + region.rs (47 CFR 15.236)',
++    retrieved: RETRIEVED,
++    note: 'Centres, with the occupied edge kept at or above 470.000 MHz.',
++  },
++});
++
++/** Si4463: synthesizer 420-525 MHz (no 525-850), so TV 14-23 only. */
++export const OSRF_SI4463_BANDS: BandVariant[] = [
++  variant('US-470-525', [[470, 525]], 'Si4463 outdiv-8 band; nothing between 525 and 850 MHz.'),
++];
++
++/** FG23: synthesizer 110-727 / 742-970 MHz; US Part 15 WMAS segments 470-608 and 657-663. */
++export const OSRF_FG23_BANDS: BandVariant[] = [
++  variant('US-P15', [[470, 608], [657, 663]], 'TV 14-36 and the 600 MHz duplex gap (20 mW EIRP).'),
++  variant('US-P15-557', [[557, 608], [657, 663]], 'For the 2-GFSK 2 Mb/s mode (deviation cap below 557 MHz).'),
++];
+diff --git a/packages/shared/src/rf/types.ts b/packages/shared/src/rf/types.ts
+index e6e0c9a..56f745e 100644
+--- a/packages/shared/src/rf/types.ts
++++ b/packages/shared/src/rf/types.ts
+@@ -83,12 +83,22 @@ export interface RfMode {
+   minSpacingKhz: number;
+   /** RF footprint of a single carrier, kHz. Undefined when the vendor doesn't publish one. */
+   occupiedBandwidthKhz?: number;
++  /**
++   * Width at -30 dB below the peak, kHz. Optional: for wideband carriers the
++   * skirt reaches well past the occupied width, and intermodulation products
++   * spread with it. Undefined when not known.
++   */
++  skirtBandwidthKhz?: number;
++  /** Regulatory class: `wmas` for a wideband multichannel carrier. Default single-channel. */
++  deviceClass?: 'single' | 'wmas';
+   /** How carriers are placed relative to each other in this mode. */
+   strategy: SpacingStrategy;
+   /** Provenance of `minSpacingKhz`. */
+   spacing: Provenance;
+   /** Provenance of `occupiedBandwidthKhz`, when present. */
+   bandwidth?: Provenance;
++  /** Provenance of `skirtBandwidthKhz`, when present. */
++  skirt?: Provenance;
+   /** Whatever else a coordinator needs to know about this mode. */
+   notes?: string;
+ }
+diff --git a/packages/shared/wasm/chanplan-wasm/Cargo.toml b/packages/shared/wasm/chanplan-wasm/Cargo.toml
+new file mode 100644
+index 0000000..e02a66a
+--- /dev/null
++++ b/packages/shared/wasm/chanplan-wasm/Cargo.toml
+@@ -0,0 +1,14 @@
++[package]
++name = "chanplan-wasm"
++version = "0.0.1"
++edition = "2021"
++publish = false
++license = "AGPL-3.0-or-later"
++description = "Prototype: raw C-ABI WebAssembly wrapper over osrf-chanplan (no wasm-bindgen)."
++
++[lib]
++crate-type = ["cdylib"]
++
++[dependencies]
++# OpenStageRF repo, branch chanplan (AGPL-3.0-or-later); point the path at a checkout of it.
++osrf-chanplan = { path = "../../../../../wireless-performer-fw/core/chanplan" }
+diff --git a/packages/shared/wasm/chanplan-wasm/src/lib.rs b/packages/shared/wasm/chanplan-wasm/src/lib.rs
+new file mode 100644
+index 0000000..dbae2f6
+--- /dev/null
++++ b/packages/shared/wasm/chanplan-wasm/src/lib.rs
+@@ -0,0 +1,375 @@
++// SPDX-License-Identifier: AGPL-3.0-or-later
++//! Prototype WebAssembly wrapper over `osrf-chanplan` for the RFutils fit check.
++//!
++//! Raw C ABI, no wasm-bindgen: the host writes f64 values into `cp_in()`, calls an entry point
++//! with f64 scalars, and reads f64 results from `cp_out()`.  Frequencies and widths are Hz (exact
++//! in f64 up to 2^53).  A guard of NaN means "this product kind is off for this victim" (`None`).
++//!
++//! Carrier record (`REC` f64 values):
++//!   0 centre, 1 occupied width, 2 -30 dB width (0 = unknown), 3 tx_tx guard,
++//!   4 im3_2tx, 5 im3_3tx, 6 im5_2tx, 7 im5_3tx, 8 im7_2tx guards, 9 class (0 mic, 1 WMAS)
++#![no_std]
++
++use core::ptr::{addr_of, addr_of_mut};
++use osrf_chanplan::device::{self, Class, Device, Guards, Spectrum};
++use osrf_chanplan::imd::{self, Carrier, Kind, Options, View, WidthBasis};
++use osrf_chanplan::region::{self, Env, Refusal};
++use osrf_chanplan::search::{self, Limits, Problem, Scratch};
++use osrf_chanplan::{Hz, Span};
++
++#[cfg(not(test))]
++#[panic_handler]
++fn panic(_: &core::panic::PanicInfo) -> ! {
++    core::arch::wasm32::unreachable()
++}
++
++const REC: usize = 10;
++const MAXC: usize = 64;
++const IN_LEN: usize = MAXC * REC + 256;
++const OUT_LEN: usize = 16 * 1024;
++const MAXCAND: usize = 4096;
++const SLAB: usize = MAXCAND * (search::MAX_SET + 1);
++
++static mut IN: [f64; IN_LEN] = [0.0; IN_LEN];
++static mut OUT: [f64; OUT_LEN] = [0.0; OUT_LEN];
++static mut CANDS: [Hz; MAXCAND] = [0; MAXCAND];
++static mut UB: [u16; MAXCAND + 1] = [0; MAXCAND + 1];
++static mut IDX: [u16; SLAB] = [0; SLAB];
++static mut MG: [Hz; SLAB] = [0; SLAB];
++
++#[no_mangle]
++pub extern "C" fn cp_in() -> *mut f64 {
++    addr_of_mut!(IN) as *mut f64
++}
++#[no_mangle]
++pub extern "C" fn cp_out() -> *const f64 {
++    addr_of!(OUT) as *const f64
++}
++#[no_mangle]
++pub extern "C" fn cp_in_len() -> u32 {
++    IN_LEN as u32
++}
++#[no_mangle]
++pub extern "C" fn cp_out_len() -> u32 {
++    OUT_LEN as u32
++}
++
++fn inp() -> &'static [f64; IN_LEN] {
++    unsafe { &*addr_of!(IN) }
++}
++fn out() -> &'static mut [f64; OUT_LEN] {
++    unsafe { &mut *addr_of_mut!(OUT) }
++}
++
++fn opt_guard(x: f64) -> Option<Hz> {
++    if x.is_nan() {
++        None
++    } else {
++        Some(x as Hz)
++    }
++}
++
++fn basis(b: f64) -> Options {
++    Options {
++        basis: match b as u32 {
++            1 => WidthBasis::Skirt,
++            2 => WidthBasis::Point,
++            _ => WidthBasis::Occupied,
++        },
++    }
++}
++
++const TEMPLATE: Device<'static> = Device {
++    name: "",
++    radio_profile: "",
++    summary: "",
++    class: Class::WirelessMic,
++    spectrum: Spectrum {
++        occupied: 0,
++        skirt: 0,
++        mask40: 0,
++    },
++    tuning: &[],
++    min_edge: 0,
++    raster: 0,
++    guards: Guards {
++        tx_tx: 0,
++        im3_2tx: None,
++        im3_3tx: None,
++        im5_2tx: None,
++        im5_3tx: None,
++        im7_2tx: None,
++        forbidden: 0,
++    },
++    provisional: true,
++    source: "",
++};
++
++/// Devices and centres for `n` carrier records starting at `IN[off]`.
++fn read_devices(off: usize, n: usize) -> ([Device<'static>; MAXC], [Hz; MAXC]) {
++    let mut devs = [TEMPLATE; MAXC];
++    let mut centres = [0 as Hz; MAXC];
++    let a = inp();
++    for i in 0..n.min(MAXC) {
++        let r = &a[off + i * REC..off + (i + 1) * REC];
++        centres[i] = r[0] as Hz;
++        devs[i].spectrum = Spectrum {
++            occupied: r[1] as Hz,
++            skirt: r[2] as Hz,
++            mask40: 0,
++        };
++        devs[i].guards = Guards {
++            tx_tx: r[3] as Hz,
++            im3_2tx: opt_guard(r[4]),
++            im3_3tx: opt_guard(r[5]),
++            im5_2tx: opt_guard(r[6]),
++            im5_3tx: opt_guard(r[7]),
++            im7_2tx: opt_guard(r[8]),
++            forbidden: 0,
++        };
++        devs[i].class = if r[9] as u32 == 1 {
++            Class::Wmas
++        } else {
++            Class::WirelessMic
++        };
++    }
++    (devs, centres)
++}
++
++fn kind_code(k: Kind) -> f64 {
++    match k {
++        Kind::TxTx => 0.0,
++        Kind::Im3x2 => 1.0,
++        Kind::Im3x3 => 2.0,
++        Kind::Im5x2 => 3.0,
++        Kind::Im5x3 => 4.0,
++        Kind::Im7x2 => 5.0,
++    }
++}
++
++const TERM: usize = 14;
++
++/// Assess `n` carriers from `IN` (the first `n_chosen` are being placed, the rest are fixed).
++/// OUT[0] worst margin (any term), OUT[1] worst product margin, OUT[2] conflicts written, then
++/// per conflict (margin < 0): kind, k0, k1, k2, s0, s1, s2, n_sources, victim, product lo,
++/// product hi, gap, guard, margin.  Returns the number of conflicts found (may exceed written).
++#[no_mangle]
++pub extern "C" fn cp_assess(n: f64, n_chosen: f64, b: f64) -> f64 {
++    let n = (n as usize).min(MAXC);
++    let nc = (n_chosen as usize).min(n);
++    let (devs, centres) = read_devices(0, n);
++    let mut cs = [Carrier::new(0, &devs[0]); MAXC];
++    for i in 0..n {
++        cs[i] = Carrier::new(centres[i], &devs[i]);
++    }
++    let view = View::new(&cs[..nc], &cs[nc..n]);
++    let opts = basis(b);
++    let o = out();
++    let w = imd::assess(&view, None, &opts);
++    o[0] = w.any.map(|t| t.margin as f64).unwrap_or(f64::INFINITY);
++    o[1] = w.imd.map(|t| t.margin as f64).unwrap_or(f64::INFINITY);
++    let mut found = 0usize;
++    let mut written = 0usize;
++    imd::walk(&view, None, &opts, |t| {
++        if t.margin < 0 {
++            found += 1;
++            let at = 3 + written * TERM;
++            if at + TERM <= OUT_LEN {
++                let v = [
++                    kind_code(t.kind),
++                    t.coeffs[0] as f64,
++                    t.coeffs[1] as f64,
++                    t.coeffs[2] as f64,
++                    t.sources[0] as f64,
++                    t.sources[1] as f64,
++                    t.sources[2] as f64,
++                    t.n_sources as f64,
++                    t.victim as f64,
++                    t.product.lo as f64,
++                    t.product.hi as f64,
++                    t.gap as f64,
++                    t.guard as f64,
++                    t.margin as f64,
++                ];
++                o[at..at + TERM].copy_from_slice(&v);
++                written += 1;
++            }
++        }
++        true
++    });
++    o[2] = written as f64;
++    found as f64
++}
++
++/// Smallest margin of the terms involving carrier `idx` among `n` carriers (all being placed),
++/// stopping early below 0.  +inf when no term applies.
++#[no_mangle]
++pub extern "C" fn cp_margin_involving(n: f64, idx: f64, b: f64) -> f64 {
++    let n = (n as usize).min(MAXC);
++    let (devs, centres) = read_devices(0, n);
++    let mut cs = [Carrier::new(0, &devs[0]); MAXC];
++    for i in 0..n {
++        cs[i] = Carrier::new(centres[i], &devs[i]);
++    }
++    let view = View::new(&cs[..n], &[]);
++    let m = imd::margin_floor(&view, Some(idx as usize), &basis(b), 0);
++    if m == Hz::MAX {
++        f64::INFINITY
++    } else {
++        m as f64
++    }
++}
++
++fn refusal_code(r: Refusal) -> (f64, f64) {
++    match r {
++        Refusal::NotTunable => (1.0, 0.0),
++        Refusal::BelowMinEdge => (2.0, 0.0),
++        Refusal::OffRaster => (3.0, 0.0),
++        Refusal::OutsideBand => (4.0, 0.0),
++        Refusal::ClassNotAllowed => (5.0, 0.0),
++        Refusal::TooWide => (6.0, 0.0),
++        Refusal::StraddlesTvChannel => (7.0, 0.0),
++        Refusal::ExcludedTvChannel(c) => (8.0, c as f64),
++        Refusal::Forbidden(i) => (9.0, i as f64),
++    }
++}
++
++#[no_mangle]
++pub extern "C" fn cp_device_count() -> f64 {
++    device::BUILTIN.len() as f64
++}
++
++/// Built-in device `i` into OUT: occupied, skirt, mask40, tuning span count, then lo/hi pairs.
++#[no_mangle]
++pub extern "C" fn cp_device_info(i: f64) -> f64 {
++    let Some(d) = device::BUILTIN.get(i as usize) else {
++        return -1.0;
++    };
++    let o = out();
++    o[0] = d.spectrum.occupied as f64;
++    o[1] = d.spectrum.skirt as f64;
++    o[2] = d.spectrum.mask40 as f64;
++    o[3] = d.tuning.len() as f64;
++    for (k, t) in d.tuning.iter().enumerate() {
++        o[4 + 2 * k] = t.lo as f64;
++        o[5 + 2 * k] = t.hi as f64;
++    }
++    o[4 + 2 * d.tuning.len()] = d.min_edge as f64;
++    o[5 + 2 * d.tuning.len()] = d.guards.tx_tx as f64;
++    0.0
++}
++
++fn read_excl(off: usize, n: usize, buf: &mut [u8; 64]) -> usize {
++    let a = inp();
++    let n = n.min(64);
++    for i in 0..n {
++        buf[i] = a[off + i] as u8;
++    }
++    n
++}
++
++/// May built-in device `dev` sit at `centre` in region `reg` with the `n_excl` excluded TV
++/// channels at IN[0..]?  0 = yes (OUT[0] TV channel or 0, OUT[1] power mW), else a refusal code
++/// (OUT[0] the excluded channel or forbidden index).
++#[no_mangle]
++pub extern "C" fn cp_place(dev: f64, reg: f64, centre: f64, n_excl: f64) -> f64 {
++    let (Some(d), Some(r)) = (
++        device::BUILTIN.get(dev as usize),
++        region::REGIONS.get(reg as usize),
++    ) else {
++        return -1.0;
++    };
++    let mut ex = [0u8; 64];
++    let ne = read_excl(0, n_excl as usize, &mut ex);
++    let env = Env {
++        region: r,
++        excluded_tv: &ex[..ne],
++        forbidden: &[],
++    };
++    let o = out();
++    match region::place(d, &env, centre as Hz) {
++        Ok(p) => {
++            o[0] = p.channel.unwrap_or(0) as f64;
++            o[1] = p.power_mw as f64;
++            0.0
++        }
++        Err(e) => {
++            let (c, x) = refusal_code(e);
++            o[0] = x;
++            c
++        }
++    }
++}
++
++/// Best set of built-in device `dev` in region `reg` inside [win_lo, win_hi], among `n_fixed`
++/// fixed carrier records at IN[0..] and `n_excl` excluded TV channels after them.  OUT[0] count,
++/// OUT[1] worst margin, OUT[2] exhaustive, OUT[3] checks, OUT[4] candidates, OUT[5..] centres.
++#[no_mangle]
++pub extern "C" fn cp_best_set(
++    dev: f64,
++    reg: f64,
++    win_lo: f64,
++    win_hi: f64,
++    step: f64,
++    n_fixed: f64,
++    n_excl: f64,
++    max_n: f64,
++    budget: f64,
++    b: f64,
++) -> f64 {
++    let (Some(d), Some(r)) = (
++        device::BUILTIN.get(dev as usize),
++        region::REGIONS.get(reg as usize),
++    ) else {
++        return -1.0;
++    };
++    let nf = (n_fixed as usize).min(MAXC);
++    let (devs, centres) = read_devices(0, nf);
++    let mut fixed = [Carrier::new(0, &devs[0]); MAXC];
++    for i in 0..nf {
++        fixed[i] = Carrier::new(centres[i], &devs[i]);
++    }
++    let mut ex = [0u8; 64];
++    let ne = read_excl(nf * REC, n_excl as usize, &mut ex);
++    let env = Env {
++        region: r,
++        excluded_tv: &ex[..ne],
++        forbidden: &[],
++    };
++    let p = Problem {
++        dev: d,
++        env: &env,
++        fixed: &fixed[..nf],
++        opts: basis(b),
++    };
++    let cands = unsafe { &mut *addr_of_mut!(CANDS) };
++    let nc = search::candidates(&p, Span::new(win_lo as Hz, win_hi as Hz), step as Hz, cands);
++    let mut scratch = Scratch {
++        ub: unsafe { &mut *addr_of_mut!(UB) },
++        idx: unsafe { &mut *addr_of_mut!(IDX) },
++        margin: unsafe { &mut *addr_of_mut!(MG) },
++    };
++    let f = search::best_set(
++        &p,
++        &cands[..nc],
++        &mut scratch,
++        Limits {
++            max_n: max_n as usize,
++            budget: budget as u32,
++        },
++    );
++    let o = out();
++    o[0] = f.n as f64;
++    o[1] = if f.margin == Hz::MAX {
++        f64::INFINITY
++    } else {
++        f.margin as f64
++    };
++    o[2] = if f.exhaustive { 1.0 } else { 0.0 };
++    o[3] = f.checks as f64;
++    o[4] = nc as f64;
++    for (i, c) in f.centres().iter().enumerate() {
++        o[5 + i] = *c as f64;
++    }
++    f.n as f64
++}
+diff --git a/packages/shared/wasm/chanplan_wasm.wasm b/packages/shared/wasm/chanplan_wasm.wasm
+new file mode 100755
+index 0000000000000000000000000000000000000000..42a8379949a862dd0d8649346316eaed148fda76
+GIT binary patch
+literal 21103
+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
+Bj}rg@
+
+literal 0
+HcmV?d00001
+
+diff --git a/packages/web/src/tabs/CoordinationTab.tsx b/packages/web/src/tabs/CoordinationTab.tsx
+index 3632eac..cb10046 100644
+--- a/packages/web/src/tabs/CoordinationTab.tsx
++++ b/packages/web/src/tabs/CoordinationTab.tsx
+@@ -236,6 +236,8 @@ export function CoordinationTab(): JSX.Element {
+       tuningStepKhz: variant?.tuningStepKhz ?? profile.tuningStepKhz,
+       minSpacingMhz: mode.minSpacingKhz / 1000,
+       occupiedBandwidthKhz: mode.occupiedBandwidthKhz,
++      skirtBandwidthKhz: mode.skirtBandwidthKhz,
++      deviceClass: mode.deviceClass,
+       strategy: mode.strategy,
+       productId: profile.id,
+       bandCode: variant?.code,
+diff --git a/scripts/osrf-compare.ts b/scripts/osrf-compare.ts
+new file mode 100644
+index 0000000..4571447
+--- /dev/null
++++ b/scripts/osrf-compare.ts
+@@ -0,0 +1,177 @@
++/**
++ * PROTOTYPE (local fit check): a mixed rig through RFutils' point-product engine and through the
++ * width-aware chanplan engine (WebAssembly), and what the point engine misses.
++ *
++ *   npx tsx scripts/osrf-compare.ts            (from the repo root, after build:shared)
++ */
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { dirname, join } from 'node:path';
++import {
++  coordinateRadios,
++  createChanplan,
++  toWideCarrier,
++  type ChanplanExports,
++} from '@rfutils/shared/coordination';
++import {
++  BUILTIN_PLUGINS,
++  findVariant,
++  findMode,
++  type CoordinationParams,
++  type CoordinationRadio,
++} from '@rfutils/shared';
++
++const here = dirname(fileURLToPath(import.meta.url));
++const wasm = readFileSync(join(here, '..', 'packages', 'shared', 'wasm', 'chanplan_wasm.wasm'));
++const inst = new WebAssembly.Instance(new WebAssembly.Module(wasm), {});
++const cp = createChanplan(inst.exports as unknown as ChanplanExports, { region: 'us_part15' });
++
++export function radiosFor(pluginId: string, band: string, modeId: string, n: number, prefix: string): CoordinationRadio[] {
++  const p = BUILTIN_PLUGINS.find((x) => x.id === pluginId)!;
++  const v = findVariant(p.bandVariants, band)!;
++  const m = findMode(p.modes, modeId)!;
++  return Array.from({ length: n }, (_, i) => ({
++    name: `${prefix}${i + 1}`,
++    tuningRanges: v.ranges,
++    tuningStepKhz: v.tuningStepKhz ?? p.tuningStepKhz,
++    minSpacingMhz: m.minSpacingKhz / 1000,
++    occupiedBandwidthKhz: m.occupiedBandwidthKhz ?? p.occupiedBandwidthKhz,
++    skirtBandwidthKhz: m.skirtBandwidthKhz,
++    deviceClass: m.deviceClass,
++    strategy: m.strategy,
++    productId: p.id,
++    bandCode: v.code,
++    modeId: m.id,
++  }));
++}
++
++export const rig = (): CoordinationRadio[] => [
++  ...radiosFor('shure-ulxd', 'G50', 'standard', 4, 'ULXD-'),
++  ...radiosFor('sennheiser-ewdx', 'Q1-9', 'standard', 2, 'EWDX-'),
++  ...radiosFor('shure-psm1000', 'G10', 'standard', 1, 'PSM-'),
++  ...radiosFor('openstagerf-si4463', 'US-470-525', 'dual-gapless', 2, 'OSRF-'),
++];
++
++export const params = (over: Partial<CoordinationParams> = {}): CoordinationParams => ({
++  ranges: [{ startMhz: 470, endMhz: 488 }],
++  stepMhz: 0.025,
++  minSpacingMhz: 0.35,
++  exclusionGuardMhz: 0.1,
++  imGuardMhz: 0.05,
++  thirdOrder: true,
++  fifthOrder: true,
++  exclusions: [],
++  locked: [],
++  seed: 1,
++  ...over,
++});
++
++function wideOf(assigned: Array<{ name: string; frequencyMhz: number }>, radios: CoordinationRadio[], prm: CoordinationParams, point = false) {
++  return assigned.map((a) => {
++    const r = radios.find((x) => x.name === a.name);
++    return toWideCarrier(Math.round(a.frequencyMhz * 1000), r, prm, a.name, point);
++  });
++}
++
++function report(label: string, assigned: Array<{ name: string; frequencyMhz: number }>, radios: CoordinationRadio[], prm: CoordinationParams) {
++  console.log(`\n## ${label}`);
++  console.log(assigned.map((a) => `${a.name} ${a.frequencyMhz.toFixed(3)}`).join(' | '));
++  const pt = cp.assess(wideOf(assigned, radios, prm, true)).conflicts.filter((c) => c.kind !== 'tx-tx');
++  const wide = cp.assess(wideOf(assigned, radios, prm)).conflicts.filter((c) => c.kind !== 'tx-tx');
++  console.log(`chanplan, every product a point (should match RFutils): ${pt.length} IM conflicts`);
++  console.log(`chanplan, width-aware (hybrid basis): ${wide.length} IM conflicts`);
++  const cs = wideOf(assigned, radios, prm);
++  const wideSrc = (c: (typeof wide)[number]) => c.sources.some(([s]) => cs[s]!.wmas);
++  const cats: Array<[string, (typeof wide)]> = [
++    ['A. product with a WMAS source (wide product) hits a narrowband carrier', wide.filter((c) => wideSrc(c) && !cs[c.victim]!.wmas)],
++    ['B. narrowband-only product lands inside a WMAS channel', wide.filter((c) => !wideSrc(c) && cs[c.victim]!.wmas)],
++    ['C. wide product hits a WMAS carrier', wide.filter((c) => wideSrc(c) && cs[c.victim]!.wmas)],
++    ['D. narrowband-only product on a narrowband carrier', wide.filter((c) => !wideSrc(c) && !cs[c.victim]!.wmas)],
++  ];
++  for (const [label, list] of cats) {
++    console.log(`  ${label}: ${list.length}`);
++    for (const c of list.slice(0, 3)) console.log(`      ${c.message}`);
++  }
++  for (const a of assigned.filter((x) => x.name.startsWith('OSRF'))) {
++    const pl = cp.place('si4463_dual_gapless', 'us_part15', a.frequencyMhz);
++    console.log(`  place ${a.name} ${a.frequencyMhz.toFixed(3)} MHz in us_part15: ${pl.ok ? `ok (TV ${pl.tvChannel}, ${pl.powerMw} mW EIRP)` : `REFUSED: ${pl.reason}`}`);
++  }
++  return wide.length;
++}
++
++const isMain = process.argv[1] === fileURLToPath(import.meta.url);
++if (isMain) {
++  const radios = rig();
++  const prm = params();
++  const t0 = performance.now();
++  const point = coordinateRadios(radios, prm);
++  const t1 = performance.now();
++  const wide = coordinateRadios(radios, prm, cp.imModel);
++  const t2 = performance.now();
++  console.log(`# Mixed rig, ${prm.ranges.map((r) => `${r.startMhz}-${r.endMhz}`).join(', ')} MHz, 3rd + 5th order, imGuard ${prm.imGuardMhz * 1000} kHz`);
++  console.log(`point engine: placed ${point.placed}/${point.requested} in ${(t1 - t0).toFixed(0)} ms; width-aware engine: placed ${wide.placed}/${wide.requested} in ${(t2 - t1).toFixed(0)} ms`);
++  report('RFutils point engine', point.assigned, radios, prm);
++  report('RFutils search + chanplan width-aware IM model', wide.assigned, radios, prm);
++
++  // WMAS first: chanplan's own search places the two OSRF carriers (rules + TV-channel fit), then
++  // RFutils' search places the mics around them with the width-aware model. RFutils' `locked`
++  // list carries no equipment data, so the OSRF carriers go in as radios pinned to one frequency.
++  const bs = cp.bestSet({ dev: 'si4463_dual_gapless', region: 'us_part15', windowMhz: [470, 488], maxN: 2 });
++  console.log(`\n## WMAS first: chanplan best_set, 2 x si4463_dual_gapless, us_part15, 470-488`);
++  console.log(`centres ${bs.centresMhz.map((x) => x.toFixed(3)).join(', ')}; worst margin ${bs.worstMarginKhz} kHz; exhaustive ${bs.exhaustive}; ${bs.candidates} candidates`);
++  const pinned = radios.map((r) => {
++    const k = r.name.startsWith('OSRF-') ? Number(r.name.slice(5)) - 1 : -1;
++    const f = bs.centresMhz[k];
++    return f === undefined ? r : { ...r, tuningRanges: [{ startMhz: f, endMhz: f }] };
++  });
++  const wf = coordinateRadios(pinned, prm, cp.imModel);
++  console.log(`then RFutils search + width-aware model placed ${wf.placed}/${wf.requested}`);
++  report('WMAS first (chanplan best_set) + RFutils search, width-aware', wf.assigned, radios, prm);
++
++  // How often: the same rig over many windows and seeds.
++  for (const width of [18, 24, 30]) {
++    const reasons = new Map<string, string[]>();
++    let wRefused = 0, runs = 0, ptAll = 0, ptMissed = 0, ptRefused = 0, wAll = 0, wClean = 0, wfAll = 0, ptSum = 0, wSum = 0, wfSum = 0;
++    for (let lo = 470; lo + width <= 525; lo += 4) {
++      for (let seed = 1; seed <= 5; seed++) {
++        runs++;
++        const p2 = params({ ranges: [{ startMhz: lo, endMhz: lo + width }], seed });
++        const r = coordinateRadios(radios, p2);
++        ptSum += r.placed;
++        if (r.placed === radios.length) {
++          ptAll++;
++          if (cp.assess(wideOf(r.assigned, radios, p2)).conflicts.some((x) => x.kind !== 'tx-tx')) ptMissed++;
++          const refusals = r.assigned
++            .filter((a) => a.name.startsWith('OSRF'))
++            .map((a) => ({ f: a.frequencyMhz, pl: cp.place('si4463_dual_gapless', 'us_part15', a.frequencyMhz) }))
++            .filter((x) => !x.pl.ok);
++          if (refusals.length) {
++            ptRefused++;
++            for (const x of refusals) reasons.set(x.pl.reason, [...(reasons.get(x.pl.reason) ?? []), x.f.toFixed(3)]);
++          }
++        }
++        const w = coordinateRadios(radios, p2, cp.imModel);
++        wSum += w.placed;
++        if (w.assigned.some((a) => a.name.startsWith('OSRF') && !cp.place('si4463_dual_gapless', 'us_part15', a.frequencyMhz).ok)) wRefused++;
++        if (w.placed === radios.length) {
++          wAll++;
++          if (!cp.assess(wideOf(w.assigned, radios, p2)).conflicts.some((x) => x.kind !== 'tx-tx')) wClean++;
++        }
++        const b2 = cp.bestSet({ dev: 'si4463_dual_gapless', region: 'us_part15', windowMhz: [lo, lo + width], maxN: 2 });
++        const pin2 = radios.map((rr) => {
++          const k = rr.name.startsWith('OSRF-') ? Number(rr.name.slice(5)) - 1 : -1;
++          const f = b2.centresMhz[k];
++          return f === undefined ? rr : { ...rr, tuningRanges: [{ startMhz: f, endMhz: f }] };
++        });
++        const f2 = coordinateRadios(pin2, p2, cp.imModel);
++        wfSum += f2.placed;
++        if (f2.placed === radios.length) wfAll++;
++      }
++    }
++    console.log(`\n## Sweep: ${width} MHz windows from 470 in 4 MHz steps up to 525, 5 seeds each (${runs} runs, 9 radios)`);
++    console.log(`point engine: all 9 placed in ${ptAll} runs (mean ${(ptSum / runs).toFixed(2)}); ${ptMissed} of those ${ptAll} have width-aware IM conflicts; ${ptRefused} put an OSRF carrier where us_part15 refuses it`);
++    for (const [k, v] of reasons) console.log(`  refused: ${k}: ${[...new Set(v)].join(', ')} MHz`);
++    console.log(`width-aware model: all 9 placed in ${wAll} runs (mean ${(wSum / runs).toFixed(2)}); ${wClean} of those clean; ${wRefused} runs with an OSRF carrier us_part15 refuses`);
++    console.log(`WMAS first + width-aware: all 9 placed in ${wfAll} runs (mean ${(wfSum / runs).toFixed(2)})`);
++  }
++}
+-- 
+2.50.1
+

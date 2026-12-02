@@ -1,0 +1,36 @@
+[package]
+name        = "osrf-board-rt1176"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 (Cortex-M7) board layer: the pad-function table the HAL lacks for the 1170, the two pin maps on the SO-DIMM-200 pinout (SoMLabs' VisionCB-RT1176-STD carrier, our half-rack mainboard), the clock roots and audio PLL, and the VisionSOM's boot FCB. Untested on hardware."
+
+# xtask reads this to pick the rustc target (the RT1176's M7 = thumbv7em-none-eabihf, the triple the
+# nRF and Teensy boards build for; excluded from the workspace default-members).
+[package.metadata.osrf]
+target = "thumbv7em-none-eabihf"
+mcu    = "mimxrt1176"
+
+[dependencies]
+# The crates the Teensy builds use (Cargo.lock), with their 1170 features: imxrt-ral's
+# imxrt1176_cm7 (registers), imxrt-hal's imxrt1170 (LPI2C/LPUART/GPIO/DMA drivers), imxrt-iomuxc's
+# imxrt1170 (pad types; it implements few peripheral functions for this chip, so `pads` below
+# carries our own table), imxrt-boot-gen (the FlexSPI configuration block).
+imxrt-ral      = { version = "0.6", features = ["imxrt1176_cm7"] }
+imxrt-hal      = { version = "0.6", features = ["imxrt1170"] }
+imxrt-iomuxc   = { version = "0.3", features = ["imxrt1170"] }
+imxrt-boot-gen = "0.4"
+cortex-m       = "0.7"
+defmt          = { workspace = true }
+# zimage: the compressed update path's inflater (its streaming core: no allocation)
+miniz_oxide    = { version = "0.8.9", default-features = false }
+
+[dev-dependencies]
+# zimage's tests deflate with it
+miniz_oxide    = { version = "0.8.9" }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

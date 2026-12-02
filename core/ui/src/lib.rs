@@ -37,11 +37,15 @@ use heapless::{String, Vec};
 
 pub use osrf_driver_input_joystick5way::{Direction, JoystickEvent};
 
+pub mod audio;
 pub mod band_plan;
 pub mod battery;
+pub mod chan_plan;
 pub mod key_store;
 pub mod render;
 
+pub use audio::{AudioStatus, Listen, MAIN_MENU_PACK, MAIN_MENU_RACK};
+pub mod rack;
 pub use band_plan::{
     band_plan_from_storage_id, band_plan_storage_id, channel as band_plan_channel,
     max_channel_index, plan_by_id, BandPlan, BandPlanInfo, ChannelInfo, BAND_PLANS,
@@ -52,6 +56,7 @@ pub use key_store::{
     KeyEntry, KeyRecord, KeyStore, KEY_MATERIAL_LEN, KEY_RECORD_BYTES, MAX_KEYS, MAX_KEY_NAME,
 };
 pub use osrf_crypto::CipherId;
+pub use rack::{RackView, RouteSel, SlotView, Step};
 pub use render::{render, Renderer};
 // (PowerPolicy + WIRED_USB_LOSS_GRACE_SECS are already public at the
 // module root — listed here for visibility alongside the other
@@ -83,7 +88,29 @@ pub struct Settings {
     /// link layer's `key_fp` header field is `0` when this is
     /// `None`, otherwise the low 24 bits of this value.
     pub active_key_fp: Option<u32>,
+    /// Audio pack: which mix of the rack's layout to play (its position).
+    pub mix: u8,
+    /// Audio pack: the mix the user picked as the rack names it ([`audio::mix_ref`]: mix id and
+    /// rack fingerprint, labels format 4), 0 until learned.  The pack follows it to whatever
+    /// position carries it ([`UiState::apply_audio_status`] brings `mix` along).
+    pub mix_ref: u32,
+    /// Audio pack: stereo / left / right / sum for a stereo mix.
+    pub listen: Listen,
+    /// Audio pack: headphone volume, 0..=100 %.
+    pub volume: u8,
+    /// Audio rack: link mode id (`osrf_link_mode::id`).
+    pub link_mode: u8,
+    /// Audio rack: (left, right) input channel per mix, `rack::NO_INPUT`
+    /// for silence.  Seeded from the profile's routes at boot.
+    pub routes: [(u8, u8); rack::MAX_MIXES],
+    /// Audio rack with channel-plan menus ([`UiState::with_chan_table`]): the operator's pick
+    /// as (group, channel) indices into the build's table, `None` = the configured frequency.
+    /// Unused on band-plan builds, which keep `band_plan` / `channel`.
+    pub chan_pick: Option<(u8, u8)>,
 }
+
+/// Volume step per Up/Down press on the Volume screen (percent).
+pub const VOLUME_STEP: i32 = 5;
 
 /// Minimum TX power (per SX1262 spec).
 pub const MIN_TX_POWER_DBM: i8 = -9;
@@ -97,6 +124,13 @@ impl Default for Settings {
             channel: 0,
             tx_power_dbm: 22,
             active_key_fp: None,
+            mix: 0,
+            mix_ref: 0,
+            listen: Listen::Stereo,
+            volume: 60,
+            link_mode: 0,
+            routes: [(rack::NO_INPUT, rack::NO_INPUT); rack::MAX_MIXES],
+            chan_pick: None,
         }
     }
 }
@@ -166,6 +200,23 @@ pub enum ScreenId {
     /// Left cancels back to Idle.  Visually a single-question screen
     /// so the operator can't trigger soft-off accidentally.
     PowerOffConfirm,
+    /// Audio pack: which mix to play.
+    MixSelect,
+    /// Audio pack: stereo / left / right / sum.
+    ListenSelect,
+    /// Audio pack: headphone volume.
+    VolumeSelect,
+    /// Audio rack: link mode.
+    LinkModeSelect,
+    /// Audio: link statistics (read-only).
+    AudioStats,
+    /// Audio rack: which mix's source to edit (one row per mix).
+    SourceSelect,
+    /// Audio rack: the source picker grid for one mix.
+    RouteSelect,
+    /// Audio rack with channel-plan menus: the groups of the build's table; Center opens the
+    /// group's channels on [`ScreenId::ChannelSelect`].
+    GroupSelect,
 }
 
 impl ScreenId {
@@ -183,6 +234,14 @@ impl ScreenId {
             ScreenId::LinkStats => "Link Stats",
             ScreenId::About => "About",
             ScreenId::PowerOffConfirm => "Power off?",
+            ScreenId::MixSelect => "Mix",
+            ScreenId::ListenSelect => "Listen",
+            ScreenId::VolumeSelect => "Volume",
+            ScreenId::LinkModeSelect => "Link mode",
+            ScreenId::AudioStats => "Audio Stats",
+            ScreenId::SourceSelect => "Sources",
+            ScreenId::RouteSelect => "Source",
+            ScreenId::GroupSelect => "Group",
         }
     }
 }
@@ -251,6 +310,10 @@ pub enum Role {
     /// Receiver — owns the watchdog / Link Stats; TX Power is
     /// meaningless (RX doesn't transmit).
     Rx,
+    /// Audio pack: IEM receiver (plan role `iem_rx`).
+    Pack,
+    /// Audio rack: transmitter (plan role `iem_tx`).
+    Rack,
 }
 
 /// Power-source policy for a deployment.  Profile-level `const`;
@@ -301,6 +364,8 @@ impl Role {
         match self {
             Role::Tx => &MAIN_MENU_TX,
             Role::Rx => &MAIN_MENU_RX,
+            Role::Pack => &MAIN_MENU_PACK,
+            Role::Rack => &MAIN_MENU_RACK,
         }
     }
 
@@ -309,6 +374,8 @@ impl Role {
         match self {
             Role::Tx => "TX",
             Role::Rx => "RX",
+            Role::Pack => "PACK",
+            Role::Rack => "RACK",
         }
     }
 }
@@ -392,7 +459,12 @@ impl ScanState {
     /// Reset all per-channel data and bind the scan to a band
     /// plan's channel count.  Called on entering the Scan screen.
     pub fn reset(&mut self, plan: BandPlan) {
-        let n = plan.info().channels.len().min(MAX_SCAN_CHANNELS);
+        self.reset_count(plan.info().channels.len());
+    }
+
+    /// Reset and bind the scan to `n` channels (a channel-plan group's).
+    pub fn reset_count(&mut self, n: usize) {
+        let n = n.min(MAX_SCAN_CHANNELS);
         for i in 0..MAX_SCAN_CHANNELS {
             self.current_dbm[i] = SCAN_NO_DATA;
             self.peak_dbm[i] = SCAN_NO_DATA;
@@ -491,6 +563,28 @@ pub struct UiState {
     /// from the build profile today; will become BLE-settable.  Empty
     /// string = no name, in which case the generic banner is shown.
     pub name: &'static str,
+    /// Audio link snapshot for the pack / rack screens.  The profile
+    /// writes it each frame from the audio runtime's stats.
+    pub audio: AudioStatus,
+    /// Audio rack: slots, input levels and routes ([`rack::RackView`]).
+    pub rack: RackView,
+    /// Audio rack: the source picker's state.
+    pub route_sel: RouteSel,
+    /// Panel size in glyph cells (9×19 px), set by the profile; the
+    /// picker lays its grid out from it.  Defaults to the T114's 1.14".
+    pub panel_cols: u8,
+    pub panel_rows: u8,
+    /// The build's channel-plan table for its radio profile (`osrf-chanplan-tables`), set by
+    /// [`Self::with_chan_table`].  A rack with `chan_menus` picks its channel from it; a pack
+    /// only names the frequency it is on with it (display only).
+    pub chan_table: Option<&'static osrf_chanplan_tables::ProfileTable>,
+    /// The Channel / Scan menus offer the table's groups and channels instead of band plans.
+    pub chan_menus: bool,
+    /// The group the Channel list and Scan are showing (browsing; the pick is
+    /// [`Settings::chan_pick`]).
+    pub chan_group: u8,
+    /// The frequency with no pick: the build profile's `frequency_khz`.
+    pub chan_fallback_khz: u32,
 }
 
 impl Default for UiState {
@@ -509,6 +603,15 @@ impl Default for UiState {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            rack: RackView::empty(),
+            route_sel: RouteSel::default(),
+            panel_cols: 26,
+            panel_rows: 7,
+            chan_table: None,
+            chan_menus: false,
+            chan_group: 0,
+            chan_fallback_khz: 0,
         }
     }
 }
@@ -539,6 +642,59 @@ impl UiState {
             name,
             ..Self::with_role(role)
         }
+    }
+
+    /// Tell the UI how big the panel is, in glyph cells.
+    pub fn with_panel(mut self, cols: u8, rows: u8) -> Self {
+        self.panel_cols = cols;
+        self.panel_rows = rows;
+        self
+    }
+
+    /// Give the UI the build's channel-plan table.  `menus` (a rack only): the Channel and Scan
+    /// menus show the table's groups and channels instead of band plans, and a pick goes out as
+    /// [`Command::ApplyPlanChannel`]; `fallback_khz` is the frequency with no pick.  Without
+    /// `menus` (a pack) the table only names the frequency on screen.
+    pub fn with_chan_table(
+        mut self,
+        table: &'static osrf_chanplan_tables::ProfileTable,
+        menus: bool,
+        fallback_khz: u32,
+    ) -> Self {
+        self.chan_table = Some(table);
+        self.chan_menus = menus && self.role == Role::Rack;
+        self.chan_fallback_khz = fallback_khz;
+        self.current_menu = self.main_menu();
+        self
+    }
+
+    /// The table, when the Channel menus pick from it.
+    pub fn plan_menus(&self) -> Option<&'static osrf_chanplan_tables::ProfileTable> {
+        self.chan_table.filter(|_| self.chan_menus)
+    }
+
+    /// The top menu: the role's, or the rack's channel-plan variant.
+    pub fn main_menu(&self) -> &'static MenuNode {
+        if self.role == Role::Rack && self.plan_menus().is_some() {
+            &chan_plan::MAIN_MENU_RACK_PLAN
+        } else {
+            self.role.main_menu()
+        }
+    }
+
+    /// Enter a screen that needs no settings-derived cursor.
+    pub(crate) fn enter_plain(&mut self, screen: ScreenId) {
+        let _ = self.nav_stack.push(NavFrame {
+            screen: self.screen,
+            menu: self.current_menu,
+            cursor: self.cursor,
+            scroll: self.scroll_offset,
+        });
+        self.screen = screen;
+        self.edit_mode = false;
+        self.edit_buffer = 0;
+        self.cursor = 0;
+        self.scroll_offset = 0;
     }
 }
 
@@ -631,9 +787,49 @@ pub enum Command {
     /// (~0.4 µA); the next Center press resets the chip and
     /// boots fresh with Settings restored via M7 persistence.
     PowerOff,
+    /// Audio pack: play mix `n` of the layout.
+    ApplyMix(u8),
+    /// Audio pack: listen mode for a stereo mix.
+    ApplyListen(Listen),
+    /// Audio pack: headphone volume, percent.
+    ApplyVolume(u8),
+    /// Audio rack: link mode id.
+    ApplyLinkMode(u8),
+    /// Audio rack: mix `mix` now hears input channels `left` / `right`
+    /// (flat channel numbers, `rack::NO_INPUT` = silence).
+    ApplyRoute { mix: u8, left: u8, right: u8 },
+    /// Audio rack with channel-plan menus: the operator picked channel `channel` of group
+    /// `group` of the build's table ([`Settings::chan_pick`]); retune to it and save it.
+    ApplyPlanChannel { group: u8, channel: u8 },
 }
 
 impl UiState {
+    /// A pack's audio status `s` arrives (store it in place of assigning [`Self::audio`]): when
+    /// the audio task followed the picked mix to another position (the operator reordered the
+    /// mixes or changed the layout), `settings.mix` follows too, and the mix's reference
+    /// ([`audio::mix_ref`]) once learned goes into `settings.mix_ref`.  True when `settings`
+    /// changed: the host keeps `mix` and `mix_ref` (flash), so the pack finds its mix again
+    /// after a power cycle.  A status taken before a pick the user just made does not undo it:
+    /// the position is only taken from a status whose follow count moved.
+    pub fn apply_audio_status(&mut self, settings: &mut Settings, s: audio::AudioStatus) -> bool {
+        let followed = s.mix_follows != self.audio.mix_follows;
+        let mut changed = false;
+        if self.role == Role::Pack {
+            if let Some(p) = s.mix {
+                if followed && settings.mix != p {
+                    settings.mix = p;
+                    changed = true;
+                }
+                if settings.mix == p && s.mix_ref != 0 && s.mix_ref != settings.mix_ref {
+                    settings.mix_ref = s.mix_ref;
+                    changed = true;
+                }
+            }
+        }
+        self.audio = s;
+        changed
+    }
+
     /// Process one [`JoystickEvent`].  Mutates self and possibly
     /// `settings`; returns a [`Command`] iff a setting confirmation
     /// fired.
@@ -695,7 +891,22 @@ impl UiState {
             }
             ScreenId::PowerSelect => self.handle_value_select(event, settings, ValueKind::TxPower),
             ScreenId::KeySelect => self.handle_list_select(event, settings, keys, ListKind::Key),
-            ScreenId::LinkStats | ScreenId::About => self.handle_readonly(event),
+            ScreenId::MixSelect => self.handle_list_select(event, settings, keys, ListKind::Mix),
+            ScreenId::ListenSelect => {
+                self.handle_list_select(event, settings, keys, ListKind::Listen)
+            }
+            ScreenId::LinkModeSelect => {
+                self.handle_list_select(event, settings, keys, ListKind::LinkMode)
+            }
+            ScreenId::VolumeSelect => self.handle_value_select(event, settings, ValueKind::Volume),
+            ScreenId::LinkStats | ScreenId::About | ScreenId::AudioStats => {
+                self.handle_readonly(event)
+            }
+            ScreenId::SourceSelect => self.handle_source_select(event),
+            ScreenId::RouteSelect => self.handle_route_select(event),
+            ScreenId::GroupSelect => {
+                self.handle_list_select(event, settings, keys, ListKind::Group)
+            }
             ScreenId::PowerOffConfirm => self.handle_power_off_confirm(event),
         }
     }
@@ -730,7 +941,11 @@ impl UiState {
     ) -> Option<Command> {
         match event {
             JoystickEvent::Press(Direction::Center) | JoystickEvent::Press(Direction::Right) => {
-                self.enter_menu(self.role.main_menu());
+                self.enter_menu(self.main_menu());
+            }
+            // a rack with more mixes than the panel has rows pages its strips
+            JoystickEvent::Press(d @ (Direction::Up | Direction::Down)) if self.role == Role::Rack => {
+                self.rack_page(d == Direction::Down);
             }
             _ => {}
         }
@@ -802,6 +1017,9 @@ impl UiState {
             JoystickEvent::Press(Direction::Right) => {
                 self.cursor = (self.cursor + 1).min(max_idx);
             }
+            JoystickEvent::Press(Direction::Center) if self.plan_menus().is_some() => {
+                return self.pick_plan_channel(settings, self.cursor.min(max_idx));
+            }
             JoystickEvent::Press(Direction::Center) => {
                 let new_v = self.cursor.min(max_channel_index(settings.band_plan));
                 let changed = settings.channel != new_v;
@@ -857,7 +1075,39 @@ impl UiState {
         keys: &KeyStore,
         kind: ListKind,
     ) -> Option<Command> {
-        let max_idx = kind.max_index(settings, keys, self.band_plans);
+        let max_idx = match (kind, self.plan_menus()) {
+            (ListKind::Group, Some(t)) => (t.groups.len() as u8).saturating_sub(1),
+            (ListKind::Channel, Some(t)) => {
+                chan_plan::group_len(t, self.chan_group).saturating_sub(1)
+            }
+            _ => kind.max_index(settings, keys, self.band_plans, &self.audio),
+        };
+        match (event, kind, self.plan_menus()) {
+            // Channel-plan menus: a group opens its channels; a channel is the pick, and the
+            // list closes back to the menu (past the group list).
+            (
+                JoystickEvent::Press(Direction::Center) | JoystickEvent::Press(Direction::Right),
+                ListKind::Group,
+                Some(_),
+            ) => {
+                self.chan_group = self.cursor;
+                self.enter(ScreenId::ChannelSelect, settings, keys);
+                return None;
+            }
+            (
+                JoystickEvent::Press(Direction::Center) | JoystickEvent::Press(Direction::Right),
+                ListKind::Channel,
+                Some(_),
+            ) => {
+                let cmd = self.pick_plan_channel(settings, self.cursor.min(max_idx));
+                self.pop_nav();
+                if self.screen == ScreenId::GroupSelect {
+                    self.pop_nav();
+                }
+                return cmd;
+            }
+            _ => {}
+        }
         match event {
             JoystickEvent::Press(Direction::Up) => {
                 self.cursor = self.cursor.saturating_sub(1);
@@ -872,7 +1122,7 @@ impl UiState {
                 }
             }
             JoystickEvent::Press(Direction::Center) | JoystickEvent::Press(Direction::Right) => {
-                let cmd = kind.commit(self.cursor, settings, keys, self.band_plans);
+                let cmd = kind.commit(self.cursor, settings, keys, self.band_plans, self.audio.mix_gone);
                 self.pop_nav();
                 return cmd;
             }
@@ -905,10 +1155,10 @@ impl UiState {
                 }
             }
             JoystickEvent::Press(Direction::Up) if self.edit_mode => {
-                self.edit_buffer = kind.clamp(self.edit_buffer + 1);
+                self.edit_buffer = kind.clamp(self.edit_buffer + kind.step());
             }
             JoystickEvent::Press(Direction::Down) if self.edit_mode => {
-                self.edit_buffer = kind.clamp(self.edit_buffer - 1);
+                self.edit_buffer = kind.clamp(self.edit_buffer - kind.step());
             }
             JoystickEvent::Press(Direction::Left) => {
                 if self.edit_mode {
@@ -956,7 +1206,7 @@ impl UiState {
     /// a stretch of no input.
     pub fn go_home(&mut self) {
         self.screen = ScreenId::Idle;
-        self.current_menu = self.role.main_menu();
+        self.current_menu = self.main_menu();
         self.cursor = 0;
         self.scroll_offset = 0;
         self.edit_mode = false;
@@ -976,7 +1226,7 @@ impl UiState {
             self.scroll_offset = frame.scroll;
         } else {
             self.screen = ScreenId::Idle;
-            self.current_menu = self.role.main_menu();
+            self.current_menu = self.main_menu();
             self.cursor = 0;
             self.scroll_offset = 0;
         }
@@ -1017,6 +1267,31 @@ impl UiState {
         self.screen = screen;
         self.edit_mode = false;
         self.edit_buffer = 0;
+        if let Some(t) = self.plan_menus() {
+            // Channel-plan menus: the group list and Scan open on the picked group (Scan
+            // sweeps it); the channel list shows the group chosen on the group list.
+            if matches!(screen, ScreenId::GroupSelect | ScreenId::Scan) {
+                self.chan_group = settings.chan_pick.map(|p| p.0).unwrap_or(0);
+            }
+            let in_group = |g: u8| match settings.chan_pick {
+                Some((pg, pc)) if pg == g => pc,
+                _ => 0,
+            };
+            let cursor = match screen {
+                ScreenId::GroupSelect => self.chan_group,
+                ScreenId::ChannelSelect | ScreenId::Scan => in_group(self.chan_group),
+                _ => 0xFF,
+            };
+            if cursor != 0xFF {
+                self.cursor = cursor;
+                self.scroll_offset = cursor.saturating_sub(VISIBLE_LIST_ROWS - 1);
+                if screen == ScreenId::Scan {
+                    self.scan
+                        .reset_count(chan_plan::group_len(t, self.chan_group) as usize);
+                }
+                return;
+            }
+        }
         let cursor = match screen {
             ScreenId::ChannelSelect => settings.channel,
             // Cursor index is within the *menu* list (this build's subset),
@@ -1030,12 +1305,16 @@ impl UiState {
             // Scan starts with the cursor on the currently-active
             // channel — same UX as ChannelSelect.
             ScreenId::Scan => settings.channel,
+            ScreenId::MixSelect => settings.mix.min(self.audio.n_mixes().saturating_sub(1)),
+            ScreenId::ListenSelect => audio::listen_index(settings.listen),
+            ScreenId::LinkModeSelect => settings.link_mode,
             _ => 0,
         };
         self.cursor = cursor;
         self.scroll_offset = cursor.saturating_sub(VISIBLE_LIST_ROWS - 1);
         self.edit_buffer = match screen {
             ScreenId::PowerSelect => settings.tx_power_dbm as i32,
+            ScreenId::VolumeSelect => settings.volume as i32,
             _ => 0,
         };
         // Scan: reset peak-since-open table on every entry so a
@@ -1073,6 +1352,15 @@ pub enum ListKind {
     Channel,
     BandPlan,
     Key,
+    /// Audio pack: mix of the layout.
+    Mix,
+    /// Audio pack: listen mode.
+    Listen,
+    /// Audio rack: link mode.
+    LinkMode,
+    /// Audio rack with channel-plan menus: a group of the table (handled in
+    /// `handle_list_select`; nothing on a band-plan build).
+    Group,
 }
 
 impl ListKind {
@@ -1082,24 +1370,41 @@ impl ListKind {
             ListKind::Channel => ScreenId::ChannelSelect,
             ListKind::BandPlan => ScreenId::BandPlanSelect,
             ListKind::Key => ScreenId::KeySelect,
+            ListKind::Mix => ScreenId::MixSelect,
+            ListKind::Listen => ScreenId::ListenSelect,
+            ListKind::LinkMode => ScreenId::LinkModeSelect,
+            ListKind::Group => ScreenId::GroupSelect,
         }
     }
 
-    fn max_index(&self, settings: &Settings, keys: &KeyStore, band_plans: &[BandPlan]) -> u8 {
+    fn max_index(
+        &self,
+        settings: &Settings,
+        keys: &KeyStore,
+        band_plans: &[BandPlan],
+        audio: &AudioStatus,
+    ) -> u8 {
         match self {
             ListKind::Channel => max_channel_index(settings.band_plan),
             ListKind::BandPlan => (band_plans.len() as u8).saturating_sub(1),
             // Key list = 1 (Open) + however many real keys are stored.
             ListKind::Key => keys.len() as u8,
+            ListKind::Mix => audio.n_mixes().saturating_sub(1),
+            ListKind::Listen => (audio::LISTEN_MODES.len() as u8).saturating_sub(1),
+            ListKind::LinkMode => (osrf_link_mode::MENU.len() as u8).saturating_sub(1),
+            ListKind::Group => 0,
         }
     }
 
+    /// `mix_gone`: the pack's picked mix is on none of the carrier's positions
+    /// ([`audio::AudioStatus::mix_gone`]).
     fn commit(
         &self,
         cursor: u8,
         settings: &mut Settings,
         keys: &KeyStore,
         band_plans: &[BandPlan],
+        mix_gone: bool,
     ) -> Option<Command> {
         match self {
             ListKind::Channel => {
@@ -1154,6 +1459,33 @@ impl ListKind {
                     None
                 }
             }
+            ListKind::Mix => {
+                // picking the same position again after "mix moved or removed" takes the mix
+                // now there as the one to follow
+                let changed = settings.mix != cursor || mix_gone;
+                settings.mix = cursor;
+                if changed {
+                    // the id comes back from the audio task with the next status
+                    settings.mix_ref = 0;
+                }
+                changed.then_some(Command::ApplyMix(cursor))
+            }
+            ListKind::Listen => {
+                let new_l = audio::LISTEN_MODES
+                    .get(cursor as usize)
+                    .copied()
+                    .unwrap_or(Listen::Stereo);
+                let changed = settings.listen != new_l;
+                settings.listen = new_l;
+                changed.then_some(Command::ApplyListen(new_l))
+            }
+            ListKind::LinkMode => {
+                let new_m = cursor.min((osrf_link_mode::MENU.len() as u8).saturating_sub(1));
+                let changed = settings.link_mode != new_m;
+                settings.link_mode = new_m;
+                changed.then_some(Command::ApplyLinkMode(new_m))
+            }
+            ListKind::Group => None,
         }
     }
 }
@@ -1165,6 +1497,8 @@ impl ListKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
     TxPower,
+    /// Audio pack: headphone volume, percent.
+    Volume,
 }
 
 impl ValueKind {
@@ -1172,18 +1506,29 @@ impl ValueKind {
     pub fn screen(self) -> ScreenId {
         match self {
             ValueKind::TxPower => ScreenId::PowerSelect,
+            ValueKind::Volume => ScreenId::VolumeSelect,
         }
     }
 
     fn read(&self, settings: &Settings) -> i32 {
         match self {
             ValueKind::TxPower => settings.tx_power_dbm as i32,
+            ValueKind::Volume => settings.volume as i32,
+        }
+    }
+
+    /// Change per Up/Down press.
+    fn step(&self) -> i32 {
+        match self {
+            ValueKind::TxPower => 1,
+            ValueKind::Volume => VOLUME_STEP,
         }
     }
 
     fn clamp(&self, v: i32) -> i32 {
         match self {
             ValueKind::TxPower => v.clamp(MIN_TX_POWER_DBM as i32, MAX_TX_POWER_DBM as i32),
+            ValueKind::Volume => v.clamp(0, 100),
         }
     }
 
@@ -1199,6 +1544,12 @@ impl ValueKind {
                 } else {
                     None
                 }
+            }
+            ValueKind::Volume => {
+                let new_v = v as u8;
+                let changed = settings.volume != new_v;
+                settings.volume = new_v;
+                changed.then_some(Command::ApplyVolume(new_v))
             }
         }
     }
@@ -1267,6 +1618,30 @@ pub enum Widget {
     /// Footer hint (typically the bottom row), shows joystick
     /// shortcut help.
     Footer(String<24>),
+    /// Audio rack Idle: one mix — label, its source in words, and a
+    /// horizontal meter (two bars, left on top, for stereo; one for
+    /// mono) in the right part of the row.  Levels 0..=100.
+    MixStrip {
+        row: u8,
+        label: String<16>,
+        source: String<48>,
+        left: u8,
+        right: Option<u8>,
+    },
+    /// Audio rack: the source picker grid, whole panel; cells and
+    /// levels come from [`UiState::rack`] (passed to the renderer
+    /// beside the widgets, like the scan data).
+    RouteGrid {
+        /// `Mix 2 <- Ultranet A 5/6`, or the split step in progress.
+        title: String<48>,
+        step: Step,
+        /// Channels per cell: 2 for a stereo mix's pairs, 1 for mono.
+        span: u8,
+        /// Cell columns the panel fits.
+        cols: u8,
+        cursor: u8,
+        scroll: u8,
+    },
     /// Status indicator for the link.  `up=true` is "good";
     /// renderer typically draws as a coloured dot or text colour.
     LinkStatus { row: u8, up: bool, text: String<24> },
@@ -1325,6 +1700,13 @@ pub fn build_screen(
     match state.screen {
         ScreenId::Idle => build_idle(state, settings, keys, status, out),
         ScreenId::Menu => build_menu(state, out),
+        ScreenId::Scan if state.plan_menus().is_some() => {
+            chan_plan::build_scan(state, settings, out)
+        }
+        ScreenId::ChannelSelect if state.plan_menus().is_some() => {
+            chan_plan::build_channel_select(state, settings, out)
+        }
+        ScreenId::GroupSelect => chan_plan::build_group_select(state, settings, out),
         ScreenId::Scan => build_scan(state, settings, out),
         ScreenId::ChannelSelect => build_channel_select(state, settings, out),
         ScreenId::BandPlanSelect => build_band_plan_select(state, settings, out),
@@ -1335,6 +1717,15 @@ pub fn build_screen(
         ScreenId::LinkStats => build_link_stats(settings, status, out),
         ScreenId::About => build_about(state, about, out),
         ScreenId::PowerOffConfirm => build_power_off_confirm(out),
+        ScreenId::MixSelect => audio::build_mix_select(state, settings, out),
+        ScreenId::ListenSelect => audio::build_listen_select(state, settings, out),
+        ScreenId::VolumeSelect => {
+            build_value_select(state, settings, "Volume", ValueKind::Volume, out)
+        }
+        ScreenId::LinkModeSelect => audio::build_link_mode_select(state, settings, out),
+        ScreenId::AudioStats => audio::build_audio_stats(state, settings, out),
+        ScreenId::SourceSelect => rack::build_source_select(state, out),
+        ScreenId::RouteSelect => rack::build_route_select(state, out),
     }
 }
 
@@ -1359,6 +1750,20 @@ fn build_idle(
         }
     }
     out.push(Widget::Title(title)).ok();
+    match state.role {
+        Role::Pack => {
+            audio::build_idle_pack(state, settings, out);
+            out.push(Widget::Footer(s("Center: menu"))).ok();
+            return;
+        }
+        Role::Rack => {
+            audio::build_idle_rack(state, settings, out);
+            let paged = state.rack_mix_count() > state.rack_strips_per_view();
+            out.push(Widget::Footer(s(if paged { "Center: menu  U/D: mixes" } else { "Center: menu" }))).ok();
+            return;
+        }
+        Role::Tx | Role::Rx => {}
+    }
     let ch = settings.current_channel();
     // Row 1: link status on RX (watchdog tracks heartbeats);
     // TX power on TX (the most operationally relevant value to
@@ -1382,6 +1787,7 @@ fn build_idle(
             let _ = write!(&mut row1, "TX +{} dBm", settings.tx_power_dbm);
             out.push(Widget::Text { row: 1, text: row1 }).ok();
         }
+        Role::Pack | Role::Rack => unreachable!(),
     }
     // Plan name + channel label.
     let mut row2: String<24> = String::new();
@@ -1428,7 +1834,7 @@ fn build_idle(
     if let Some(fp) = settings.active_key_fp {
         let key_row: u8 = match state.role {
             Role::Tx => 4,
-            Role::Rx => 5,
+            Role::Rx | Role::Pack | Role::Rack => 5,
         };
         let mut key_text: String<24> = String::new();
         match keys.find(fp) {
@@ -1642,6 +2048,9 @@ fn build_value_select(
                 let _ = write!(&mut value, "{} dBm", displayed);
             }
         }
+        ValueKind::Volume => {
+            let _ = write!(&mut value, "{}%", displayed);
+        }
     }
     let mut label: String<16> = String::new();
     let _ = write!(&mut label, "{}", title);
@@ -1832,7 +2241,7 @@ fn build_power_off_confirm(out: &mut WidgetList) {
 }
 
 /// Tiny helper: build a fixed-size [`String`] from a `&'static str`.
-fn s<const N: usize>(literal: &'static str) -> String<N> {
+pub(crate) fn s<const N: usize>(literal: &'static str) -> String<N> {
     let mut out: String<N> = String::new();
     let _ = out.push_str(literal);
     out
@@ -1982,6 +2391,8 @@ mod tests {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            ..UiState::default()
         };
         let mut settings = Settings::default();
         let keys = KeyStore::new();
@@ -2003,6 +2414,8 @@ mod tests {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            ..UiState::default()
         };
         let mut settings = Settings::default();
         let keys = KeyStore::new();
@@ -2032,6 +2445,8 @@ mod tests {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            ..UiState::default()
         };
         let mut settings = Settings::default();
         let keys = KeyStore::new();
@@ -2173,6 +2588,8 @@ mod tests {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            ..UiState::default()
         };
         let mut settings = Settings {
             tx_power_dbm: 0,
@@ -2263,6 +2680,8 @@ mod tests {
             scan: ScanState::default(),
             band_plans: BAND_PLANS,
             name: "",
+            audio: AudioStatus::default(),
+            ..UiState::default()
         };
         let settings = Settings::default();
         let keys = KeyStore::new();

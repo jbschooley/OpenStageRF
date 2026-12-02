@@ -1,0 +1,20 @@
+# Teensy 4 (i.MX RT1062) pack on the Si4463 in direct mode: mix 0 of the dual carrier, the
+# Pico pack's (pico2_pack_si4463) counterpart.  Wiring as the Teensy rack's radio (SPI 13/11/12,
+# NSEL 10, SDN 9, nIRQ 6, GPIO0 -> 2, GPIO1 -> 3) and the Audio Shield's DAC side: 23 MCLK,
+# 21 BCLK, 20 LRCLK, 7 data to the codec, 18 SDA, 19 SCL, 3.3V, GND (the Teensy is the I2S
+# master).  Every pin is on the Teensy 4.0 too.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_rx"
+name  = "Pack 4463 teensy"
+phy   = "si446x_stream"
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+rate_match    = false   # the DAC clock (PLL4) is trimmed to the stream's audio rate instead of resampling
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+mix    = 0
+listen = "stereo"

@@ -1,0 +1,23 @@
+# Bench only (docs/link/mode_profile_id.md MP8, radio-profile bench B1): the perfboard diversity pack
+# (teensy41_pack_si4463_div_tlv_proto, same wiring and pin map) on the Si4463's second radio profile, the
+# `narrow` carrier (4-GFSK 330 ksym/s, 24-byte blocks, one stereo mix).  Pair with
+# teensy41_rack_si4463_narrow (same profile: the baseline) or teensy41_rack_si4463_studioadc (the dual
+# carrier's profile: the pack must never key).  Not run on hardware yet.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_rx"
+name  = "Pack 4463 narrow proto"
+phy   = "si446x_stream"
+diversity = true
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+pinmap        = "protoboard"
+rate_match    = false
+
+[audio]
+carrier_mode = "narrow"
+mixes  = ["stereo"]
+mix    = 0
+listen = "stereo"
+output = "tlv320dac3100"

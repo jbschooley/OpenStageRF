@@ -1,0 +1,25 @@
+[package]
+name        = "osrf-control"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The rack's control model: one state document, one path space for REST/WebSocket/OSC, validation, change lists, meter frames and the OSC codec.  no_std, no alloc (docs/control/API.md)."
+
+[dependencies]
+osrf-mix-layout = { workspace = true }
+heapless       = { workspace = true }
+osrf-link-mode = { workspace = true }
+osrf-chanplan-tables = { workspace = true }
+# the API password's hash (`settings::Secret`)
+sha2           = { workspace = true }
+
+[dev-dependencies]
+# the rack server's web UI tests: the real files, and gunzip to check what was served
+osrf-web-ui = { workspace = true }
+flate2      = "1"
+
+[lib]
+test    = true
+doctest = false
+bench   = false

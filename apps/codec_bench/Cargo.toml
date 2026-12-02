@@ -1,0 +1,21 @@
+[package]
+name        = "osrf-app-codec-bench"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "On-target codec cost: encodes and decodes a synthetic signal with every shipping preset and reports microseconds per block and the share of a 3000-block second, per mix."
+
+[dependencies]
+osrf-codec   = { workspace = true }
+osrf-audio   = { workspace = true }
+osrf-link-mode = { workspace = true }
+osrf-crypto  = { workspace = true }
+cortex-m     = { version = "0.7", features = ["inline-asm"] }
+embassy-time = { version = "0.5", features = ["defmt"] }
+defmt        = { workspace = true }
+
+[lib]
+test    = false
+doctest = false
+bench   = false

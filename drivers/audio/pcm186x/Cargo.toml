@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-driver-audio-pcm186x"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "PCM186x (PCM1863) ADC control over I2C (the HiFiBerry Studio ADC / ADC boards): reset, I2S slave on the host's BCK with the chip's own PLL, input select (balanced or single-ended), PGA gain, the board LED, status. Audio data goes over I2S, which the port owns."
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+embedded-hal-async = { workspace = true }
+defmt              = { workspace = true, optional = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

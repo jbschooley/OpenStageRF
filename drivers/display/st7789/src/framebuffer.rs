@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! In-RAM framebuffer for the T114's 240×135 ST7789 TFT.
+//! In-RAM RGB565 framebuffer for an ST7789 panel: [`FramebufferN`] holds
+//! `N` pixels and knows its width and height; [`Framebuffer`] is the
+//! T114's 240×135 instance.
 //!
 //! Implements [`DrawTarget`] so the renderer (or any embedded-
 //! graphics-compatible code) can paint into it synchronously.
@@ -27,21 +29,31 @@ use embedded_graphics_core::prelude::*;
 use embedded_graphics_core::primitives::Rectangle;
 use embedded_graphics_core::Pixel;
 
-/// Panel width in pixels.
+/// The T114 panel's width in pixels.
 pub const FB_W: u16 = 240;
-/// Panel height in pixels.
+/// The T114 panel's height in pixels.
 pub const FB_H: u16 = 135;
 
-const FB_PIXELS: usize = FB_W as usize * FB_H as usize;
+/// Pixels in the T114's framebuffer.
+pub const FB_PIXELS: usize = FB_W as usize * FB_H as usize;
+/// Pixels in a 320×240 landscape framebuffer (the 2.0″ panel, 150 KB).
+pub const FB_PIXELS_320X240: usize = 320 * 240;
 
-/// In-RAM RGB565 framebuffer + dirty-box tracker.  Sized for the
-/// T114's 240×135 panel (~64 KB).  `const fn new()` so callers can
-/// place an instance in `static` rather than blowing the task
-/// stack with 64 KB.
-pub struct Framebuffer {
-    pixels: [u16; FB_PIXELS],
+/// In-RAM RGB565 framebuffer + dirty-box tracker with room for `N`
+/// pixels, used as `width × height ≤ N`.  `const fn` constructors so
+/// callers can place an instance in `static` rather than on a task
+/// stack.
+pub struct FramebufferN<const N: usize> {
+    pixels: [u16; N],
+    width: u16,
+    height: u16,
     dirty: Option<DirtyBox>,
 }
+
+/// The T114's 240×135 framebuffer (~64 KB).
+pub type Framebuffer = FramebufferN<FB_PIXELS>;
+/// A 320×240 landscape framebuffer for the 2.0″ ST7789 panel.
+pub type Framebuffer320x240 = FramebufferN<FB_PIXELS_320X240>;
 
 /// Inclusive dirty bounding box.  `(x0,y0)..(x1,y1)`.
 #[derive(Clone, Copy, Debug)]
@@ -52,21 +64,53 @@ pub struct DirtyBox {
     pub y1: u16,
 }
 
-impl Framebuffer {
-    /// Construct an all-black framebuffer with no dirty region.
-    /// `const fn` so callers can place it in `static`.
+impl FramebufferN<FB_PIXELS> {
+    /// The T114's 240×135 framebuffer, all black, nothing dirty.
     pub const fn new() -> Self {
+        Self::with_size(FB_W, FB_H)
+    }
+}
+
+impl FramebufferN<FB_PIXELS_320X240> {
+    /// A 320×240 landscape framebuffer, all black, nothing dirty.
+    pub const fn new_320x240() -> Self {
+        Self::with_size(320, 240)
+    }
+}
+
+impl<const N: usize> FramebufferN<N> {
+    /// An all-black framebuffer of `width × height` (≤ `N`) with no
+    /// dirty region.  `const fn` so callers can place it in `static`.
+    pub const fn with_size(width: u16, height: u16) -> Self {
+        assert!(width as usize * height as usize <= N);
         Self {
-            pixels: [0; FB_PIXELS],
+            pixels: [0; N],
+            width,
+            height,
             dirty: None,
         }
     }
+    /// Configure a statically zero-sized framebuffer after boot, keeping its large
+    /// pixel array in BSS instead of storing black pixels in the firmware image.
+    /// Existing pixels are retained; clear before the first draw at the new size.
+    pub fn set_size(&mut self, width: u16, height: u16) {
+        assert!(width as usize * height as usize <= N);
+        self.width = width;
+        self.height = height;
+        self.dirty = None;
+    }
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
+    pub const fn height(&self) -> u16 {
+        self.height
+    }
 
-    /// Read-only view of the packed RGB565 pixel array, row-major
-    /// from `(0,0)` to `(FB_W-1, FB_H-1)`.  Used by
+    /// Read-only view of the packed RGB565 pixels, row-major from
+    /// `(0,0)` to `(width-1, height-1)`.  Used by
     /// [`crate::St7789::flush`] to stream out via SPI.
-    pub fn pixels(&self) -> &[u16; FB_PIXELS] {
-        &self.pixels
+    pub fn pixels(&self) -> &[u16] {
+        &self.pixels[..self.width as usize * self.height as usize]
     }
 
     /// Current dirty bounding box (inclusive), or `None` if nothing
@@ -104,10 +148,10 @@ impl Framebuffer {
         }
         let xu = x as u16;
         let yu = y as u16;
-        if xu >= FB_W || yu >= FB_H {
+        if xu >= self.width || yu >= self.height {
             return;
         }
-        self.pixels[yu as usize * FB_W as usize + xu as usize] = color;
+        self.pixels[yu as usize * self.width as usize + xu as usize] = color;
         self.mark_dirty(xu, yu);
     }
 }
@@ -118,13 +162,16 @@ impl Default for Framebuffer {
     }
 }
 
-impl Dimensions for Framebuffer {
+impl<const N: usize> Dimensions for FramebufferN<N> {
     fn bounding_box(&self) -> Rectangle {
-        Rectangle::new(Point::zero(), Size::new(FB_W as u32, FB_H as u32))
+        Rectangle::new(
+            Point::zero(),
+            Size::new(self.width as u32, self.height as u32),
+        )
     }
 }
 
-impl DrawTarget for Framebuffer {
+impl<const N: usize> DrawTarget for FramebufferN<N> {
     type Color = Rgb565;
     type Error = Infallible;
 
@@ -181,8 +228,8 @@ impl DrawTarget for Framebuffer {
         self.dirty = Some(DirtyBox {
             x0: 0,
             y0: 0,
-            x1: FB_W - 1,
-            y1: FB_H - 1,
+            x1: self.width - 1,
+            y1: self.height - 1,
         });
         Ok(())
     }

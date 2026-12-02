@@ -1,0 +1,24 @@
+[package]
+name        = "osrf-stream"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "In-band framing for continuous-bitstream radios: sync word, 8-bit period header, sync hunt and re-acquisition, and a Phy over any word-level bit port. The board-independent half of the Si4463 direct-mode adapter."
+
+[features]
+# The PROVISIONAL ~2 Mb/s format (`DUAL_2M_PROVISIONAL`, 79-byte payload) and `MAX_PAYLOAD` 80
+# for it: host simulation of the `pcm` link mode.  Off for the boards (no such radio; the
+# deframers' buffers stay 48 bytes).
+pcm = []
+
+[dependencies]
+osrf-phy-api = { workspace = true }
+
+[dev-dependencies]
+osrf-phy-api = { workspace = true, features = ["std"] }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

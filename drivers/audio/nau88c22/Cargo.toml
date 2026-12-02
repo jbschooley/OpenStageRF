@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-driver-audio-nau88c22"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Nuvoton NAU88C22 codec control over 2-wire I2C (the SoMLabs VisionCB-RT1176-STD carrier's on-board codec): power-up per the data sheet, I2S slave on an external 256 fs MCLK, DAC to the headphone driver, microphone to the ADC through the PGA. Audio data goes over I2S, which the port owns."
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+embedded-hal-async = { workspace = true }
+defmt              = { workspace = true, optional = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

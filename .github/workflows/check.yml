@@ -86,13 +86,25 @@ jobs:
             osrf-protocols-midi-v1 \
             osrf-driver-input-joystick5way \
             osrf-radio-sx126x \
+            osrf-radio-si446x \
             osrf-driver-display-st7789 \
-            osrf-crypto
+            osrf-crypto \
+            osrf-codec \
+            osrf-link-mode \
+            osrf-fec \
+            osrf-audio \
+            osrf-audio-runtime \
+            osrf-stream \
+            osrf-driver-audio-sgtl5000
           do
             echo "::group::cargo test -p $crate"
             cargo test --target x86_64-unknown-linux-gnu -p "$crate"
             echo "::endgroup::"
           done
+          # The simulator PHY lives behind a host-only feature.
+          echo "::group::cargo test -p osrf-phy-api --features sim"
+          cargo test --target x86_64-unknown-linux-gnu -p osrf-phy-api --features sim
+          echo "::endgroup::"
 
   # ── clippy ─────────────────────────────────────────────────────────
   # Lint shared crates with `-D warnings`.  Per-crate so each runs on
@@ -122,17 +134,34 @@ jobs:
             osrf-protocols-midi-v1 \
             osrf-driver-input-joystick5way \
             osrf-radio-sx126x \
+            osrf-radio-si446x \
             osrf-driver-display-st7789 \
             osrf-link-runtime \
             osrf-panic-log \
             osrf-app-midi-node \
             osrf-app-ui-runtime \
-            osrf-crypto
+            osrf-persist \
+            osrf-crypto \
+            osrf-codec \
+            osrf-link-mode \
+            osrf-fec \
+            osrf-audio \
+            osrf-audio-runtime \
+            osrf-stream \
+            osrf-driver-audio-sgtl5000 \
+            osrf-phy-sx126x \
+            osrf-phy-si446x-packet \
+            osrf-phy-si446x-stream \
+            osrf-app-audio-link \
+            osrf-codec-lab
           do
             echo "::group::cargo clippy -p $crate"
             cargo clippy --target x86_64-unknown-linux-gnu -p "$crate" --no-deps -- -D warnings
             echo "::endgroup::"
           done
+          echo "::group::cargo clippy -p osrf-phy-api --features sim"
+          cargo clippy --target x86_64-unknown-linux-gnu -p osrf-phy-api --features sim --no-deps -- -D warnings
+          echo "::endgroup::"
 
   # ── embedded-build ─────────────────────────────────────────────────
   # Build the shipped UI deployment profiles to catch breakage of the
@@ -169,4 +198,40 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: embedded-${{ matrix.profile }}
+      - run: cargo run --target x86_64-unknown-linux-gnu -p osrf-xtask -- check ${{ matrix.profile }}
+
+  # ── embedded-build-pico2 ───────────────────────────────────────────
+  # The RP2350 audio bench profiles (`boards/pico2`): two binary-style
+  # bring-up profiles and the rack / pack deployment profiles
+  # (`configs/pico2_*.toml` → `osrf-profile-pico2-audio-app`).  Not in
+  # `default-members`, so nothing else in CI compiles them.
+  embedded-build-pico2:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - pico2_blink
+          - pico2_i2s_loop
+          - pico2_stream_loop
+          - pico2_pack_ui
+          - pico2_codec_bench
+          - pico2_net_spike
+          - pico2_rack
+          - pico2_pack
+          - pico2_radio_tx
+          - pico2_radio_rx
+          - pico2_rack_si4463
+          - pico2_rack_quad
+          - pico2_rack_ui
+          - pico2_pack_si4463
+          - pico2_pack_div
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          targets: thumbv8m.main-none-eabihf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: embedded-pico2
       - run: cargo run --target x86_64-unknown-linux-gnu -p osrf-xtask -- check ${{ matrix.profile }}

@@ -1,0 +1,24 @@
+[package]
+name        = "osrf-phy-si446x-stream"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Phy adapter for the Si4463 in direct mode: the chip's data clocks drive a board bit port, core/stream frames the continuous bitstream. The primary audio path (plan A5); board-independent, the port is the board's."
+
+[features]
+defmt = ["dep:defmt", "osrf-radio-si446x/defmt"]
+
+[dependencies]
+embassy-time = "0.5"
+defmt              = { workspace = true, optional = true }
+osrf-phy-api       = { workspace = true }
+osrf-radio-si446x  = { workspace = true }
+osrf-stream        = { workspace = true }
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+
+[lib]
+test    = false
+doctest = false
+bench   = false

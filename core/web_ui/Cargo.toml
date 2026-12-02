@@ -1,0 +1,18 @@
+[package]
+name        = "osrf-web-ui"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The rack UI (web/rack-ui) packed and gzipped at build time by web/rack-ui/pack.py, as consts for a rack that serves it from RAM (docs/control/VISIONCB_HTTP_API.md §5). Data only. no_std."
+
+[dependencies]
+
+[dev-dependencies]
+# the test that the gzipped bytes are the sources
+flate2 = "1"
+
+[lib]
+test    = true
+doctest = false
+bench   = false

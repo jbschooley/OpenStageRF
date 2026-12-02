@@ -55,8 +55,7 @@ pub type PwrCtrl = peripherals::P0_03;
 /// full generic chain.  Framebuffer + dirty-region tracking lives
 /// in [`crate::framebuffer`] (re-export of the driver's framebuffer).
 pub type St7789Display = osrf_driver_display_st7789::St7789<
-    Spim<'static>,
-    Output<'static>,
+    embedded_hal_bus::spi::ExclusiveDevice<Spim<'static>, Output<'static>, Delay>,
     Output<'static>,
     Output<'static>,
     Output<'static>,

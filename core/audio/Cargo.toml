@@ -1,0 +1,53 @@
+[package]
+name        = "osrf-audio"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Audio transport for the wireless link: the 333 µs block that carries every mix's codec groups plus FEC, the transmitter that fills it and the receiver that decodes one mix from it with group-level concealment and diversity dedup. no_std, no alloc, PHY-independent."
+
+[features]
+# Hot block paths in RAM (`.data.osrf_audio_hot`) for XIP-flash parts (RP2350), and the same
+# in the codec and FEC crates.
+ram-code = ["osrf-codec/ram-code", "osrf-fec/ram-code"]
+# EXPERIMENTAL (branch `air-2m-quad`): the layout table's rows that need the ~2 Mb/s block
+# (`docs/link/layouts_any.md`; `[Stereo; 4]`, `[Mono; 8]` and the rest): `MAX_MIXES` 8 and
+# `MAX_BLOCK_BYTES` 80.  Off for the boards (no radio of theirs carries the 79-byte block; their
+# buffers stay as they were); host simulations turn it on.  Without it a plan over 4 mixes or 64
+# bytes is refused (`PlanError::Layout`) and a pack mutes on its profile (MP6).
+air-2m = ["osrf-fec/gf10"]
+# The `pcm` link mode's block (two BCH(m 8, t 6) codewords, per-sample concealment).  Off for
+# the boards (no radio of theirs carries its 79-byte block; the paths overflowed the Teensy
+# pack's debug ITCM); host tools and tests turn it on.  Without it a PCM plan is refused.
+pcm = []
+# Cold code (frequency follow, `follow`, `control::Announcement`) in `.osrf_cold.*` sections:
+# the Teensy profile's linker script puts them in OCRAM (copied from flash at boot, run through
+# the I-cache), out of the ITCM the pack's code fills.  Never in flash itself: the pack's walk
+# trace writes the boot NOR while the audio and radio tasks run, and nothing may fetch from it
+# then.  Only for a linker script that places `.osrf_cold.*`.
+cold-ocram = []
+# The one-codeword lab variants (`osrf_link_mode::lab`, `docs/link/one_codeword.md`) and their
+# codes' tables.  Host tools and tests only.  The one-codeword block itself is always built.
+one-codeword = ["osrf-link-mode/lab"]
+# The `high_quality` / `max_quality` modes (families 11/12, `docs/codec/hq_modes.md`): band 0 is 10
+# bits, which only the 10-bit fixed-point build (`osrf_codec::hq::fx`) codes.  Off for the boards
+# (their `SubbandAdpcmFx` stops at 8 bits): without it a ten-bit plan is refused and a pack
+# mutes on its profile (MP6), as for `pcm`.  Host tools and tests turn it on.
+hq = ["osrf-codec/hq"]
+
+[dependencies]
+osrf-codec     = { workspace = true }
+# the gig pack's swept group (`follow::gig::GROUP1_KHZ`), read from the build's channel-plan tables
+osrf-chanplan-tables = { workspace = true }
+osrf-link-mode = { workspace = true }
+osrf-fec       = { workspace = true }
+osrf-crypto    = { workspace = true }
+
+[dev-dependencies]
+osrf-phy-api = { workspace = true, features = ["sim"] }
+osrf-link-mode = { workspace = true, features = ["lab"] }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

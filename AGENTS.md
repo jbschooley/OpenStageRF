@@ -1,6 +1,16 @@
 # AGENTS.md — orientation for coding agents
 
-A focused brief for LLM coding agents working on this repo.  Read [README.md](README.md) for the project pitch and [PLAN.md](PLAN.md) for the milestone roadmap.  This file is the operational manual: how to build, how to flash, how to read the diagnostic output, and what's load-bearing that isn't obvious from the code.
+A focused brief for LLM coding agents working on this repo.  Read [README.md](README.md) for the project pitch, [PLAN.md](PLAN.md) for the milestone roadmap, and [PLATFORM_PLAN.md](PLATFORM_PLAN.md) for the proposed restructure that adds wireless audio (IEM / mic) alongside MIDI.  This file is the operational manual: how to build, how to flash, how to read the diagnostic output, and what's load-bearing that isn't obvious from the code.
+
+**Picking up from another agent?** Read [docs/HANDOVER.md](docs/HANDOVER.md) (rules) and the live status file it names (bench owner, in-flight work, branches) first, and keep that status file updated.
+
+## Decision log discipline (PLATFORM_PLAN.md)
+
+Design decisions live in the `D<n>` table in [PLATFORM_PLAN.md](PLATFORM_PLAN.md), with a separate **"Superseded decisions"** table for ones no longer active.  **Every time a new decision is recorded, check whether it supersedes or conflicts with an earlier decision.  If it does, say so explicitly and reconcile it:** move the old decision into the superseded table (columns: ID | Overridden by | Why it was replaced | Original decision), or tag it inline with `[Superseded by D<n>: ...]` / `[Refined: ...]`, so no two active decisions contradict each other.  A decision is not finished until this check is done.  When a decision only partially changes an earlier one, tag the earlier one rather than moving it.  Keep the table ordered by ID.
+
+## Private material
+
+Anything patent-related or business-only (pricing, positioning, naming, certification strategy) goes under `private/`, which is never exported.  Code comments and public docs give the engineering reason for a choice, never a patent number or patent-rule number.  `tools/publish_public.py` refuses to export if such text is found outside `private/`.
 
 ## What this project is, in one paragraph
 
@@ -19,6 +29,7 @@ drivers/      — peripheral drivers (radio/sx126x, midi, input)
 protocols/    — frozen on-air packet formats
 docs/         — design docs and reliability notes
 tools/        — host-side utilities
+hardware/     — moved to the OpenStageRF-Hardware repo (2026-10-10); only a pointer README is left here
 ```
 
 The mental model: a *profile* binary in `profiles/<name>/` (e.g. `t114_link_rx`) brings up the board (via the `boards/` crate), constructs a MIDI source/sink (from `apps/link_bench` or `apps/midi_node`), and runs the link runtime from `core/link_runtime`.  Everything else is supporting infrastructure.
@@ -83,6 +94,7 @@ The repo has many profiles.  The relevant T114 ones, grouped by purpose:
 
 **Radio bring-up (no link layer):**
 - `t114_radio_tx`, `t114_radio_rx` — bare-metal SX1262 test through the `osrf-phy-api` `Phy` adapter (`drivers/phy/sx126x`), no MIDI.  A clean packet log on two boards is the adapter's hardware test.
+- `pico2_blink`, `pico2_i2s_loop`, `pico2_stream_loop` (direct-mode framing through PIO1 with jumpers, no radio), `pico2_pack_ui` (the 2.0" ST7789 and joystick with made-up status; `boards/pico2::resources_pack` puts them on the SX1262's pins), `pico2_radio_tx` / `pico2_radio_rx` (Si4463 packet bench through `drivers/phy/si446x_packet`; needs a WDS table to receive), and the TOML profiles `pico2_rack` / `pico2_pack` (SX1262) and `pico2_rack_si4463` / `pico2_pack_si4463` (Si4463 direct mode through PIO1, `phy = "si446x_stream"`), `pico2_rack_quad` (the same rack as four mono mixes, the `quad_mono` WMAS shape), `pico2_rack_ui` (the rack on the pack board layout with the live rack UI: mix strips with meters, the source picker, the link mode menu; `tools/ui_preview` renders every screen to PNG), `pico2_net_spike` (the control-API transport spike: `embassy-net` over a W5500 on SPI0 and over USB CDC-NCM at once, a TCP status responder on each; compile-only until a W5500 board is on the bench) and `pico2_pack_div` (two Si4463s, display and joystick on every header pin, `diversity = true`) — Raspberry Pi Pico 2 (RP2350, target `thumbv8m.main-none-eabihf`, probe-rs chip `RP235x`): the audio bench.  `configs/pico2_rack.toml` builds `profiles/pico2_audio_app` as a rack (Teensy Audio Shield line in → codec → transport → SX1262), `configs/pico2_pack.toml` as a pack (SX1262 → transport → codec → headphones); role, link modes, layout, labels, listen and the key store are baked in by its `build.rs` (schema in `configs/README.md`).  Wiring is in `boards/pico2/src/lib.rs`.  `cargo xtask run pico2_rack` etc.; the RP2350 crates are not in `default-members`, so plain `cargo build` skips them.
 - `t114_tx_basic`, `t114_rx_basic` — adds packet framing.
 
 **Link layer with synthetic MIDI (the bench):**

@@ -1,0 +1,29 @@
+[package]
+name = "osrf-profile-pico-panel-loader"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[features]
+default = ["rp2040"]
+rp2040 = ["osrf-board-pico-panel/rp2040"]
+rp2350 = ["osrf-board-pico-panel/rp2350"]
+
+[dependencies]
+osrf-board-pico-panel = { path = "../../boards/pico_panel" }
+osrf-panel = { path = "../../core/panel", features = ["update"] }
+osrf-driver-display-st7789 = { path = "../../drivers/display/st7789" }
+embedded-graphics = "0.8"
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread"] }
+embassy-time = "0.5"
+embassy-sync = "0.8"
+cortex-m = { version = "0.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7"
+defmt = "1"
+
+[[bin]]
+name = "pico_panel_loader"
+path = "src/main.rs"
+test = false
+bench = false

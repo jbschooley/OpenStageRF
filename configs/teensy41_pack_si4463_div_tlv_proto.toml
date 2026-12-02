@@ -1,0 +1,28 @@
+# The diversity pack on the perfboard prototype (OpenStageRF-Hardware repo, proto/): teensy41_pack_si4463_div_tlv
+# with the perfboard's pin map (`pinmap = "protoboard"`, profiles/teensy41_audio_app/src/pinmap.rs): every module on
+# the labeled side, the Teensy across the lower part with its USB end at the right, each module's pins on Teensy pins
+# near them.  Radio A (top left) NSEL 30, SDN 29, GPIO0 -> 32, GPIO1 -> 34 (FlexIO2); radio B (top right) NSEL 0,
+# SDN 1, GPIO0 -> 2, GPIO1 -> 3 (FlexIO1); both on SPI LPSPI3 (27 SCK, 26 SDO, 39 SDI; nIRQ unconnected).  The
+# Adafruit TLV320DAC3100 board: I2S 23 MCLK / 21 BCK / 20 WSEL / 7 DIN, I2C on LPI2C3 (16 SCL, 17 SDA, 0x18), RESET on
+# 25, its VIN from 5 V; its own jack is the headphone output.  The volume pot (`volume_pot`): its ends on 3.3 V and
+# GND, its wiper on 22 (A8, ADC1 input 13), setting the DAC's digital volume (OSRF_PACK_VOLPOT=0 at build leaves
+# it unread).  Without the headphone board (the first build layer), build with OSRF_PACK_NOCODEC=1.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_rx"
+name  = "Pack 4463 teensy diversity TLV320 proto"
+phy   = "si446x_stream"
+diversity = true
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+pinmap        = "protoboard"
+volume_pot    = true
+rate_match    = false   # the DAC clock (PLL4) is trimmed to the stream's audio rate instead of resampling
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+mix    = 0
+listen = "stereo"
+output = "tlv320dac3100"

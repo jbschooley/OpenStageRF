@@ -31,14 +31,18 @@
 use core::fmt::Write as _;
 use embedded_graphics::{
     mono_font::{ascii::FONT_9X18, MonoFont, MonoTextStyle, MonoTextStyleBuilder},
-    pixelcolor::BinaryColor,
+    pixelcolor::{BinaryColor, Rgb565},
     prelude::*,
     primitives::{Line, PrimitiveStyle, Rectangle},
     text::{Baseline, Text, TextStyleBuilder},
 };
 use heapless::{String, Vec as HVec};
 
+use crate::rack::{
+    line_height_px, GridLayout, GridLine, RackView, Step, CELL_COLS, CELL_PITCH_PX, LABEL_PX,
+};
 use crate::{ScanState, Widget, WidgetList, MAX_WIDGETS, SCAN_NO_DATA};
+use osrf_link_mode::Width;
 
 /// Glyph height + 1 px inter-row gap.
 const ROW_HEIGHT_PX: u32 = 19;
@@ -98,6 +102,49 @@ pub struct Renderer {
     /// do a full-screen clear so we don't paint over whatever was
     /// in panel RAM at boot (uninitialised pixel garbage).
     first_frame: bool,
+    /// Meter zone colours; `None` paints meters in the foreground.
+    meters: Option<MeterTheme>,
+}
+
+/// Level-meter colours on a colour panel: green up to `mid_from`,
+/// yellow up to `high_from`, red above, in the 0..=100 level scale
+/// (100 = 0 dBFS, 0 = −60 dBFS).  A monochrome panel paints them white.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeterTheme {
+    pub low: Rgb565,
+    pub mid: Rgb565,
+    pub high: Rgb565,
+    /// Level where yellow starts (80 = −12 dBFS).
+    pub mid_from: u8,
+    /// Level where red starts (95 = −3 dBFS).
+    pub high_from: u8,
+}
+
+impl MeterTheme {
+    /// The usual green / yellow / red.
+    pub const DEFAULT: MeterTheme = MeterTheme {
+        low: Rgb565::new(6, 50, 6),
+        mid: Rgb565::new(31, 56, 0),
+        high: Rgb565::new(31, 8, 4),
+        mid_from: 80,
+        high_from: 95,
+    };
+}
+
+/// What a panel's colour type must offer: black and white for every
+/// widget and, for meters, an RGB colour it may reduce to white.
+pub trait PanelColor: From<BinaryColor> + PixelColor {
+    fn from_rgb(c: Rgb565) -> Self;
+}
+impl PanelColor for Rgb565 {
+    fn from_rgb(c: Rgb565) -> Self {
+        c
+    }
+}
+impl PanelColor for BinaryColor {
+    fn from_rgb(_: Rgb565) -> Self {
+        BinaryColor::On
+    }
 }
 
 impl Default for Renderer {
@@ -105,6 +152,7 @@ impl Default for Renderer {
         Self {
             prev: WidgetList::new(),
             first_frame: true,
+            meters: None,
         }
     }
 }
@@ -112,6 +160,12 @@ impl Default for Renderer {
 impl Renderer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Colour the meters (a colour panel; a monochrome one paints white).
+    pub fn with_meters(mut self, theme: MeterTheme) -> Self {
+        self.meters = Some(theme);
+        self
     }
 
     /// Render `widgets` to `display`.  On first call, performs a
@@ -127,8 +181,25 @@ impl Renderer {
     ) -> Result<(), D::Error>
     where
         D: DrawTarget,
-        D::Color: From<BinaryColor>,
+        D::Color: PanelColor,
     {
+        self.render_with(widgets, scan, &RackView::empty(), display)
+    }
+
+    /// [`Renderer::render`] with the rack's live view for the
+    /// [`Widget::RouteGrid`] and [`Widget::MixStrip`] widgets.
+    pub fn render_with<D>(
+        &mut self,
+        widgets: &WidgetList,
+        scan: &ScanState,
+        rack: &RackView,
+        display: &mut D,
+    ) -> Result<(), D::Error>
+    where
+        D: DrawTarget,
+        D::Color: PanelColor,
+    {
+        let meters = self.meters;
         let fg: D::Color = BinaryColor::On.into();
         let bg: D::Color = BinaryColor::Off.into();
         let bbox = display.bounding_box();
@@ -195,7 +266,7 @@ impl Renderer {
             // correct.  ScanGraph is exempt because its data
             // (the per-channel arrays in `scan`) lives outside
             // the widget; we always repaint when it's present.
-            if !matches!(widget, Widget::ScanGraph { .. }) {
+            if !matches!(widget, Widget::ScanGraph { .. } | Widget::RouteGrid { .. }) {
                 let prev_at_row = self.prev.iter().find(|w| widget_row(w) == row);
                 if let Some(prev_w) = prev_at_row {
                     if prev_w == widget {
@@ -362,6 +433,67 @@ impl Renderer {
                         .draw(display)?;
                 }
 
+                Widget::MixStrip {
+                    row,
+                    label,
+                    source,
+                    left,
+                    right,
+                } => {
+                    let y = row_to_y(*row);
+                    let text_cols = (line_cols * 2 / 3).max(8);
+                    let mut t: String<64> = String::new();
+                    let _ = t.push_str(label);
+                    let _ = t.push_str(": ");
+                    let _ = t.push_str(source);
+                    let line = pad_right_to(&t, text_cols);
+                    Text::with_text_style(&line, Point::new(line_x, y), bgfg_style, baseline_top)
+                        .draw(display)?;
+                    let mx = line_x + (text_cols as i32 + 1) * GLYPH_WIDTH_PX as i32;
+                    let mw = (bbox.size.width as i32 - mx - RIGHT_MARGIN_PX as i32).max(8);
+                    match right {
+                        Some(r) => {
+                            draw_bar(display, mx, y + 1, mw, 8, *left, fg, bg, meters)?;
+                            draw_bar(display, mx, y + 10, mw, 8, *r, fg, bg, meters)?;
+                        }
+                        None => draw_bar(display, mx, y + 5, mw, 9, *left, fg, bg, meters)?,
+                    }
+                }
+
+                Widget::RouteGrid {
+                    title,
+                    step,
+                    span,
+                    cols,
+                    cursor,
+                    scroll,
+                } => {
+                    let width = if *span == 2 {
+                        Width::Stereo
+                    } else {
+                        Width::Mono
+                    };
+                    let layout = GridLayout::build(rack, width, *cols);
+                    draw_route_grid(
+                        display,
+                        bbox.size,
+                        fg,
+                        bg,
+                        meters,
+                        bgfg_style,
+                        inverted_style,
+                        baseline_top,
+                        line_cols,
+                        line_x,
+                        rack,
+                        &layout,
+                        title,
+                        *step,
+                        *cursor,
+                        *scroll,
+                    )?;
+                }
+
                 Widget::ScanGraph {
                     channel_count,
                     cursor,
@@ -401,7 +533,7 @@ impl Renderer {
 pub fn render<D>(widgets: &WidgetList, scan: &ScanState, display: &mut D) -> Result<(), D::Error>
 where
     D: DrawTarget,
-    D::Color: From<BinaryColor>,
+    D::Color: PanelColor,
 {
     Renderer::new().render(widgets, scan, display)
 }
@@ -418,6 +550,8 @@ fn widget_row(w: &Widget) -> u8 {
         Widget::Footer(_) => FOOTER_ROW,
         Widget::LinkStatus { row, .. } => *row,
         Widget::ScanGraph { .. } => FULLSCREEN_ROW,
+        Widget::MixStrip { row, .. } => *row,
+        Widget::RouteGrid { .. } => FULLSCREEN_ROW,
         // Battery indicator paints over the right side of the title
         // row; treated as row 0 so the diff machinery groups it with
         // the title for clear/redraw scoping.
@@ -461,8 +595,8 @@ fn row_to_y(row: u8) -> i32 {
 /// the right with spaces to fill `cols` characters.  Truncates if
 /// `text` is too long.  Output is always exactly `cols` chars
 /// (capped at the string's capacity, currently 32).
-fn pad_right_to(text: &str, cols: usize) -> String<32> {
-    let mut out: String<32> = String::new();
+fn pad_right_to(text: &str, cols: usize) -> String<64> {
+    let mut out: String<64> = String::new();
     for c in text.chars().take(cols) {
         let _ = out.push(c);
     }
@@ -830,4 +964,234 @@ fn build_selector_line(
         let _ = out.push(c);
     }
     out
+}
+
+/// A horizontal level bar: 1 px outline, `level` (0..=100) of the
+/// interior filled from the left.
+#[allow(clippy::too_many_arguments)]
+fn draw_bar<D>(
+    display: &mut D,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    level: u8,
+    fg: D::Color,
+    bg: D::Color,
+    meters: Option<MeterTheme>,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget,
+    D::Color: PanelColor,
+{
+    Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32))
+        .into_styled(PrimitiveStyle::with_stroke(fg, 1))
+        .draw(display)?;
+    let iw = (w - 2).max(0);
+    let ih = (h - 2).max(0);
+    Rectangle::new(Point::new(x + 1, y + 1), Size::new(iw as u32, ih as u32))
+        .into_styled(PrimitiveStyle::with_fill(bg))
+        .draw(display)?;
+    let level = level.min(100) as i32;
+    let px = |l: i32| iw * l / 100;
+    // (from, to, colour) in level units: green, then yellow, then red.
+    let zones: [(i32, i32, D::Color); 3] = match meters {
+        Some(t) => [
+            (0, t.mid_from as i32, D::Color::from_rgb(t.low)),
+            (
+                t.mid_from as i32,
+                t.high_from as i32,
+                D::Color::from_rgb(t.mid),
+            ),
+            (t.high_from as i32, 100, D::Color::from_rgb(t.high)),
+        ],
+        None => [(0, 100, fg), (100, 100, fg), (100, 100, fg)],
+    };
+    for (from, to, colour) in zones {
+        let a = px(from);
+        let b = px(to.min(level));
+        if b > a {
+            Rectangle::new(
+                Point::new(x + 1 + a, y + 1),
+                Size::new((b - a) as u32, ih as u32),
+            )
+            .into_styled(PrimitiveStyle::with_fill(colour))
+            .draw(display)?;
+        }
+    }
+    Ok(())
+}
+
+/// The source picker: title, the grid lines from `scroll` down to the
+/// footer, cursor cell inverted, a live meter under every cell.
+#[allow(clippy::too_many_arguments)]
+fn draw_route_grid<D>(
+    display: &mut D,
+    panel_size: Size,
+    fg: D::Color,
+    bg: D::Color,
+    meters: Option<MeterTheme>,
+    bgfg_style: MonoTextStyle<'_, D::Color>,
+    inverted_style: MonoTextStyle<'_, D::Color>,
+    baseline_top: embedded_graphics::text::TextStyle,
+    line_cols: usize,
+    line_x: i32,
+    rack: &RackView,
+    layout: &GridLayout,
+    title: &str,
+    step: Step,
+    cursor: u8,
+    scroll: u8,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget,
+    D::Color: PanelColor,
+{
+    let panel_w = panel_size.width as i32;
+    let panel_h = panel_size.height as i32;
+    let title_h = ROW_HEIGHT_PX as i32;
+    let footer_y = panel_h - ROW_HEIGHT_PX as i32;
+    let cell_w = CELL_PITCH_PX as i32;
+    let cell_text_w = CELL_COLS as i32 * GLYPH_WIDTH_PX as i32;
+
+    // Title bar.
+    Rectangle::new(Point::zero(), Size::new(panel_size.width, ROW_HEIGHT_PX))
+        .into_styled(PrimitiveStyle::with_fill(fg))
+        .draw(display)?;
+    let t = pad_right_to(title, line_cols);
+    Text::with_text_style(&t, Point::new(line_x, 1), inverted_style, baseline_top).draw(display)?;
+    // Content area.
+    Rectangle::new(
+        Point::new(0, title_h),
+        Size::new(panel_size.width, (footer_y - title_h).max(0) as u32),
+    )
+    .into_styled(PrimitiveStyle::with_fill(bg))
+    .draw(display)?;
+
+    let mut y = title_h;
+    for line in layout.lines.iter().skip(scroll as usize) {
+        let h = line_height_px(line) as i32;
+        if y + h > footer_y {
+            break;
+        }
+        match line {
+            GridLine::Heading { entries, n } => {
+                for (slot, col) in entries.iter().take(*n as usize) {
+                    let x = line_x + *col as i32 * cell_w;
+                    if let Some(s) = rack.slots.get(*slot as usize) {
+                        Text::with_text_style(
+                            &s.name,
+                            Point::new(x, y + 1),
+                            bgfg_style,
+                            baseline_top,
+                        )
+                        .draw(display)?;
+                    }
+                }
+            }
+            GridLine::Cells { first, n, span } => {
+                for i in *first..*first + *n {
+                    let Some(cell) = layout.cells.get(i as usize) else {
+                        break;
+                    };
+                    let x = line_x + cell.col as i32 * cell_w;
+                    let base = rack
+                        .slots
+                        .get(cell.slot as usize)
+                        .map(|s| cell.ch - s.first + 1)
+                        .unwrap_or(cell.ch + 1);
+                    let mut label: String<8> = String::new();
+                    if *span == 2 {
+                        let _ = core::fmt::Write::write_fmt(
+                            &mut label,
+                            format_args!("{}/{}", base, base + 1),
+                        );
+                    } else {
+                        let _ = core::fmt::Write::write_fmt(&mut label, format_args!("{}", base));
+                    }
+                    let lw = label.len() as i32 * GLYPH_WIDTH_PX as i32 + 4;
+                    if i == cursor {
+                        Rectangle::new(Point::new(x, y), Size::new(lw as u32, LABEL_PX as u32))
+                            .into_styled(PrimitiveStyle::with_fill(fg))
+                            .draw(display)?;
+                        Text::with_text_style(
+                            &label,
+                            Point::new(x + 2, y),
+                            inverted_style,
+                            baseline_top,
+                        )
+                        .draw(display)?;
+                    } else {
+                        Text::with_text_style(
+                            &label,
+                            Point::new(x + 2, y),
+                            bgfg_style,
+                            baseline_top,
+                        )
+                        .draw(display)?;
+                    }
+                    let bw = cell_text_w - 8;
+                    let my = y + LABEL_PX as i32;
+                    if *span == 2 {
+                        draw_bar(
+                            display,
+                            x + 1,
+                            my + 1,
+                            bw,
+                            8,
+                            rack.level(cell.ch),
+                            fg,
+                            bg,
+                            meters,
+                        )?;
+                        draw_bar(
+                            display,
+                            x + 1,
+                            my + 10,
+                            bw,
+                            8,
+                            rack.level(cell.ch + 1),
+                            fg,
+                            bg,
+                            meters,
+                        )?;
+                    } else {
+                        draw_bar(
+                            display,
+                            x + 1,
+                            my,
+                            bw,
+                            9,
+                            rack.level(cell.ch),
+                            fg,
+                            bg,
+                            meters,
+                        )?;
+                    }
+                }
+            }
+        }
+        y += h;
+    }
+
+    // Footer.
+    let hint = match step {
+        Step::Whole if layout.cells.first().map(|c| c.span) == Some(2) => {
+            "Cen=pick hR=split hL=back"
+        }
+        Step::Whole => "Cen=pick hL=back",
+        Step::Left => "Cen=left hR=pairs hL=back",
+        Step::Right => "Cen=right hR=pairs hL=back",
+    };
+    let f = pad_right_to(hint, line_cols);
+    Rectangle::new(
+        Point::new(0, footer_y),
+        Size::new(panel_size.width, ROW_HEIGHT_PX),
+    )
+    .into_styled(PrimitiveStyle::with_fill(bg))
+    .draw(display)?;
+    Text::with_text_style(&f, Point::new(line_x, footer_y), bgfg_style, baseline_top)
+        .draw(display)?;
+    let _ = panel_w;
+    Ok(())
 }

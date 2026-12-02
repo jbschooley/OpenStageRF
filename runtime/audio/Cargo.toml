@@ -1,0 +1,42 @@
+[package]
+name        = "osrf-audio-runtime"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The audio pump: ties an audio source or sink, the codec, the block transport and a Phy together. Generic over all four; board crates supply the concrete parts. no_std, no alloc."
+
+[features]
+# Frequency follow's cold paths out of the Teensy's ITCM (see osrf-audio's `cold-ocram`).
+cold-ocram = ["osrf-audio/cold-ocram"]
+
+[dependencies]
+osrf-audio     = { workspace = true }
+osrf-codec     = { workspace = true }
+osrf-link-mode = { workspace = true }
+osrf-phy-api   = { workspace = true }
+osrf-crypto    = { workspace = true }
+embassy-sync   = "0.8"
+embassy-futures = "0.1"
+# the DAC ring's feed-position snapshot (`dac_ring`)
+critical-section = "1"
+
+[dev-dependencies]
+# the EXPERIMENTAL ~2 Mb/s layouts, the `pcm` link mode's block, the one-codeword lab variants
+# and the `high_quality` link mode (with the 10-bit codec), for the host simulations only (the
+# boards build without them)
+osrf-audio   = { workspace = true, features = ["air-2m", "pcm", "one-codeword", "hq"] }
+osrf-phy-api = { workspace = true, features = ["sim"] }
+# a stream PHY for the rack's streamed steps (D49 S3)
+osrf-stream  = { workspace = true }
+# the host's critical-section implementation, for embassy-sync's mutexes in the tests
+critical-section = { version = "1", features = ["std"] }
+# the control API's mix names to the air and the pack's screen (`sim_labels`)
+osrf-control = { workspace = true }
+osrf-ui      = { workspace = true }
+heapless     = { workspace = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

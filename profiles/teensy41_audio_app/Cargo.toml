@@ -1,0 +1,104 @@
+[package]
+name        = "osrf-profile-teensy41-audio-app"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Teensy 4.1 (i.MX RT1062) audio RACK binary: Si4463 in direct mode clocked into a FlexIO bit port, the rack encoder on the M7, generated tones or (later) a codec as the input. Configured by a TOML profile (configs/*.toml, app = teensy41_audio) like the Pico 2 build; flash with teensy_loader_cli (no probe)."
+
+[package.metadata.osrf]
+board = "teensy41"
+
+[dependencies]
+# without the bsp's "rt": build.rs builds the runtime itself, for its own FlexRAM split (see there)
+teensy4-bsp   = { version = "0.6" }
+imxrt-rt      = { version = "0.1.4", features = ["device"] }
+imxrt-ral     = { version = "0.6", features = ["imxrt1062", "rt"] }
+imxrt-log     = { version = "0.2", default-features = false, features = ["defmt", "usbd"] }
+
+osrf-app-audio-link    = { workspace = true, features = ["cold-ocram", "shaped-encoder"] }
+osrf-phy-api           = { workspace = true }
+# The bench Teensy rig's tables (rack, packs and Si4463 modules' clock lines kept out,
+# docs/rf/channel_plan.md §6), through osrf-control and osrf-ui: the crate's default set, or
+# the VisionCB rig's with feature `hw-visioncb-bench`.
+osrf-chanplan-tables   = { workspace = true }
+osrf-phy-si446x-stream = { workspace = true, features = ["defmt"] }
+osrf-radio-si446x      = { workspace = true, features = ["defmt"] }
+osrf-stream            = { workspace = true }
+osrf-link-mode         = { workspace = true }
+osrf-clock-plan        = { workspace = true }
+osrf-audio             = { workspace = true }
+osrf-codec             = { workspace = true, features = ["arm-dsp"] }
+osrf-audio-runtime     = { workspace = true }
+# the M7 capacity bench image only (feature `m7-bench`): as a plain dependency it changed the rack
+# and pack images' code (fat LTO), so they are built without it
+osrf-app-m7-bench      = { workspace = true, optional = true }
+osrf-crypto            = { workspace = true }
+osrf-driver-audio-pcm186x = { workspace = true, features = ["defmt"] }
+osrf-driver-audio-sgtl5000 = { workspace = true }
+osrf-driver-audio-tlv320dac3100 = { workspace = true }
+osrf-mix-layout        = { workspace = true }
+osrf-persist           = { workspace = true, features = ["cold-ocram"] }
+osrf-ui                = { workspace = true, features = ["defmt"] }
+# the rack's control API line on its USB log port (src/control_line.rs)
+osrf-control           = { workspace = true }
+osrf-panel             = { path = "../../core/panel", optional = true }
+
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+embedded-hal-bus   = { workspace = true }
+embassy-executor         = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-time             = { version = "0.5", features = ["tick-hz-1_000_000", "defmt-timestamp-uptime"] }
+embassy-time-driver      = "0.2"
+embassy-time-queue-utils = "0.3"
+embassy-futures          = "0.1"
+embassy-sync             = "0.8"
+critical-section         = "1"
+heapless                 = { workspace = true }
+static_cell              = "2"
+cortex-m    = { version = "0.7", features = ["inline-asm"] }
+# for imxrt-rt's `#[exception]` (the rack's fault handlers, src/radio_off.rs): its docs ask for the direct dependency
+cortex-m-rt = "0.7"
+defmt       = { workspace = true }
+
+[features]
+# Experimental ten-bit codecs. Storage is placed in cached OCRAM; build/map and
+# real-time bench qualification are required before deployment.
+hq = ["osrf-app-audio-link/hq", "osrf-link-mode/hq-menu"]
+native-layout = ["osrf-app-audio-link/native-layout"]
+# Rack PCM186x control on SDA25/SCL24 (LPI2C4), leaving suspect pins18/19 unused.
+adc-i2c4 = []
+# Read-only ADC pin-release diagnostic: no ADC control transactions; audio still runs.
+adc-release-probe = []
+# One bounded GPIO bus-clear trace; no addressed ADC transactions. Off in normal firmware.
+adc-bus-probe = []
+# Passive boot capture, before ADC control, SAI, panel traffic, or radio configuration.
+adc-cold-probe = []
+adc-slow-control = []
+# The M7 capacity bench (src/m7_bench.rs) in place of a rack image's main; build it with a rack config.
+m7-bench = ["dep:osrf-app-m7-bench"]
+# Electrical panel test only: no audio or RF startup, no changes to default images.
+panel-bench = ["dep:osrf-panel"]
+# Explicit USB-to-panel updater image only: diverges before RF/audio initialization.
+panel-update = ["dep:osrf-panel", "osrf-panel/update"]
+# Live rack UI over the smart panel's independent I2C bus.
+panel-cold-ocram = []
+pico-panel = ["panel-cold-ocram", "dep:osrf-panel", "osrf-panel/rack-ui", "osrf-panel/cold-ocram"]
+# A pack for the VisionCB rack (configs/teensy41_pack_si4463_div_tlv_proto_visioncb.toml): the
+# `visioncb_bench` tables in place of the default `teensy_bench` ones (the gig pack's sweep, the
+# 470 MHz floor check).
+hw-visioncb-bench = ["osrf-chanplan-tables/hw-visioncb-bench"]
+
+[build-dependencies]
+imxrt-rt       = { version = "0.1.4", features = ["device"] }
+toml           = "0.8"
+osrf-link-mode = { workspace = true }
+osrf-audio     = { workspace = true }
+# The 470 MHz floor check on `frequency_khz` (carrier widths from the channel-plan tables).
+osrf-chanplan-tables = { workspace = true }
+
+[[bin]]
+name  = "audio_teensy"
+path  = "src/main.rs"
+test  = false
+bench = false

@@ -4,7 +4,7 @@ version     = "0.1.0"
 publish     = false
 edition     = "2021"
 license     = "AGPL-3.0-or-later"
-description = "The Phy trait every radio adapter implements (packet radios, continuous-stream radios, superframe modems), its capability descriptor, and a simulator PHY for host tests."
+description = "The Phy trait every radio adapter implements (packet radios, the Si4463 continuous stream, the wideband superframe modem), its capability descriptor, and a simulator PHY for host tests."
 
 [features]
 default = []

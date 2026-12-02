@@ -7,6 +7,9 @@ license = "AGPL-3.0-or-later"
 description = "AEAD primitives + key fingerprinting for the OpenStageRF link layer.  Pure no_std, no alloc, no HAL deps."
 
 [features]
+# Hot functions stay in .text: for a part whose .text already runs from RAM (the RT1176's ITCM),
+# where .data is the DTCM, the data TCM.
+text-code = []
 defmt = ["dep:defmt"]
 
 [dependencies]
@@ -15,6 +18,8 @@ heapless         = { workspace = true }
 aes              = { workspace = true }
 ccm              = { workspace = true }
 chacha20poly1305 = { workspace = true }
+chacha20         = { workspace = true }
+poly1305         = { workspace = true }
 sha2             = { workspace = true }
 
 [lib]

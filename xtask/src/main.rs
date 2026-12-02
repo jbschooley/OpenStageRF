@@ -249,6 +249,9 @@ fn run_toml_profile(workspace: &Path, config_path: &Path, subcommand: &str) -> E
         }
     };
 
+    // the carrier against the board's own clock harmonics: a warning, never fatal
+    clock_plan_warn(config_path, &text, &cfg.board);
+
     let package = format!("osrf-profile-{}-app", cfg.app.replace('_', "-"));
 
     let mut cmd = Command::new("cargo");
@@ -273,6 +276,55 @@ fn run_toml_profile(workspace: &Path, config_path: &Path, subcommand: &str) -> E
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+/// The profile's carrier (`frequency_khz`, the declared width of `audio.carrier_mode`) against
+/// the board's clock table in `osrf_clock_plan`: one warning per harmonic inside the band plus
+/// the guard, and the nearest clear centre within 3 MHz on a 25 kHz grid.  The same check the
+/// Teensy images log at boot.  Boards without a table (t114, dx_lr30) are not checked.
+fn clock_plan_warn(config_path: &Path, text: &str, board: &str) {
+    use osrf_clock_plan::{self as plan, Band};
+    let Ok(t) = text.parse::<toml::Table>() else { return };
+    let audio = t.get("audio").and_then(|v| v.as_table());
+    let get = |k: &str| audio.and_then(|a| a.get(k)).and_then(|v| v.as_str());
+    let tone_rack = t.get("role").and_then(|v| v.as_str()) == Some("iem_tx") && get("input") == Some("tone");
+    let clocks = match board {
+        // a Teensy tone rack never starts SAI1 (profiles/teensy41_audio_app)
+        "teensy41" if tone_rack => plan::teensy41::NO_SAI,
+        "teensy41" => plan::teensy41::AUDIO,
+        "pico2" => plan::pico2::AUDIO,
+        _ => return,
+    };
+    // the profile builds' defaults (profiles/*_audio_app/build.rs): 915 MHz, the dual carrier
+    let khz = t.get("frequency_khz").and_then(|v| v.as_integer()).unwrap_or(915_000);
+    let width_khz = if get("carrier_mode") == Some("narrow") { 900 } else { 1300 };
+    let band = Band::new(khz as u64 * 1000, width_khz * 1000);
+    let name = config_path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let mut any = false;
+    for h in plan::hits(band, clocks) {
+        any = true;
+        eprintln!(
+            "warning: {name}: clock plan: {} x{} = {:.6} MHz (+-{} Hz) is inside the carrier {:.3} MHz +-{} kHz (+{} kHz guard), {} Hz from the centre",
+            clocks[h.clock].name,
+            h.n,
+            h.hz as f64 / 1e6,
+            h.spread_hz,
+            band.centre_hz as f64 / 1e6,
+            band.width_hz / 2000,
+            band.guard_hz / 1000,
+            h.offset_hz
+        );
+    }
+    if any {
+        const WINDOW_HZ: u64 = 3_000_000;
+        match plan::clean_centre(band, clocks, band.centre_hz - WINDOW_HZ, band.centre_hz + WINDOW_HZ, 25_000) {
+            Some(c) => eprintln!(
+                "warning: {name}: clock plan: nearest clear centre {} kHz (within 3 MHz, 25 kHz grid); frequency_khz left as configured",
+                c / 1000
+            ),
+            None => eprintln!("warning: {name}: clock plan: no clear centre within 3 MHz on a 25 kHz grid"),
+        }
     }
 }
 

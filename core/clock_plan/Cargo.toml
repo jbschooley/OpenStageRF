@@ -1,0 +1,14 @@
+[package]
+name        = "osrf-clock-plan"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Channel-plan check against the boards' own clocks: which clock harmonics fall in a carrier's occupied band, and the nearest centre clear of them. no_std, no alloc."
+
+[dependencies]
+
+[lib]
+test    = true
+doctest = false
+bench   = false

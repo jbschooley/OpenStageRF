@@ -1,0 +1,30 @@
+[package]
+name        = "osrf-profile-pico2-stream-loop"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Pico 2 direct-mode loopback: PIO1 transmits the framed stream on GPIO 0, receives it on GPIO 2, clocked by its own 996 kHz on GPIO 27. Jumper 27 to 1 and 3, and 0 to 2. No radio needed."
+
+[package.metadata.osrf]
+board = "pico2"
+
+[dependencies]
+osrf-board-pico2      = { workspace = true, features = ["defmt"] }
+osrf-app-stream-bench = { workspace = true }
+osrf-stream           = { workspace = true }
+
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-time     = { version = "0.5" }
+
+cortex-m    = { version = "0.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7"
+defmt       = "1.0"
+defmt-rtt   = "1.1"
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+
+[[bin]]
+name  = "stream_loop"
+path  = "src/main.rs"
+test  = false
+bench = false

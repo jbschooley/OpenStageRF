@@ -1,0 +1,14 @@
+[package]
+name        = "osrf-chanplan"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Channel-plan engine: legal placement of carriers of any width from region rules and device tuning limits, intermodulation of wide carriers, and a deterministic search for compatible groups. no_std, no alloc."
+
+[dependencies]
+
+[lib]
+test    = true
+doctest = false
+bench   = false

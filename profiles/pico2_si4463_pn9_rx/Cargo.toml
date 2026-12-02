@@ -1,0 +1,29 @@
+[package]
+name        = "osrf-profile-pico2-si4463-pn9-rx"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Pico 2 + Si4463 direct-mode receive bench: with the other end transmitting the chip's PN9 sequence, step the carrier through +/-30 kHz and dump 64 received words per step (the host scores them against the PN9 recurrence) plus RSSI."
+
+[package.metadata.osrf]
+board = "pico2"
+
+[dependencies]
+osrf-board-pico2   = { workspace = true, features = ["defmt"] }
+osrf-radio-si446x  = { workspace = true, features = ["defmt"] }
+osrf-stream        = { workspace = true }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-time     = { version = "0.5" }
+embassy-futures = "0.1"
+cortex-m    = { version = "0.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7"
+defmt       = "1.0"
+defmt-rtt   = "1.1"
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+
+[[bin]]
+name  = "si4463_pn9_rx"
+path  = "src/main.rs"
+test  = false
+bench = false

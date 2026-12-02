@@ -1,0 +1,16 @@
+# Pico 2 bench rack: Teensy Audio Shield line in → one mono mix → SX1262.
+# The shield's one stereo input feeds every mix of the layout, so a
+# two-mix layout here sends the same audio twice (handy for testing
+# mix select on two packs).
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_tx"
+name  = "Bench rack"
+link_modes    = ["standard", "clear", "range", "low_latency", "direct"]
+frequency_khz = 471000
+rate_match    = false   # the SX1262 bench has no air clock to match; saves the matcher's per-block cost
+keys          = "osrf-keys.toml"
+
+[audio]
+mixes  = ["mono"]
+labels = ["Mono 1"]

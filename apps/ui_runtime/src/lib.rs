@@ -54,10 +54,10 @@ use osrf_link_runtime::{
     ShutdownSignal,
 };
 use osrf_ui::{
-    band_plan_channel, band_plan_from_storage_id, band_plan_storage_id, build_screen,
-    max_channel_index, AboutData, BandPlan, BatteryChemistry, BatteryStatus, Command, KeyRecord,
-    KeyStore, LinkStatus, PowerPolicy, ScanState, ScreenId, Settings, UiState, Widget, WidgetList,
-    KEY_RECORD_BYTES, MAX_KEY_NAME, MAX_SCAN_CHANNELS, WIRED_USB_LOSS_GRACE_SECS,
+    band_plan_channel, build_screen, max_channel_index, AboutData, BandPlan, BatteryChemistry,
+    BatteryStatus, Command, KeyRecord, KeyStore, LinkStatus, PowerPolicy, ScanState, ScreenId,
+    Settings, UiState, Widget, WidgetList, KEY_RECORD_BYTES, MAX_KEY_NAME, MAX_SCAN_CHANNELS,
+    WIRED_USB_LOSS_GRACE_SECS,
 };
 use sequential_storage::cache::NoCache;
 use sequential_storage::map;
@@ -363,6 +363,28 @@ where
                             AEAD_UPDATES.signal(update);
                             save_active_key(flash, settings_range.clone(), fp).await;
                         }
+                        // Audio-product settings: persisted here so the
+                        // choice survives a reboot; there is no audio
+                        // link in this runtime to apply them to.  The
+                        // audio runtime on the Pico 2 applies them.
+                        Command::ApplyMix(m) => {
+                            save_mix(flash, settings_range.clone(), m).await;
+                        }
+                        Command::ApplyListen(l) => {
+                            save_listen(flash, settings_range.clone(), l).await;
+                        }
+                        Command::ApplyVolume(v) => {
+                            save_volume(flash, settings_range.clone(), v).await;
+                        }
+                        Command::ApplyLinkMode(m) => {
+                            save_link_mode(flash, settings_range.clone(), m).await;
+                        }
+                        // Rack-only: no router in this runtime, and routes
+                        // are not persisted here yet.
+                        Command::ApplyRoute { .. } => {}
+                        // Audio rack with channel-plan menus only; this runtime's
+                        // UI keeps band plans and never sends it.
+                        Command::ApplyPlanChannel { .. } => {}
                         Command::PowerOff => {
                             // Operator-initiated soft-off.  Latch the
                             // reason and let the next loop-top poll
@@ -788,186 +810,10 @@ where
 
 // ── Settings persistence ─────────────────────────────────────────
 //
-// Each `Settings` field gets its own [`sequential-storage`] key in
-// the Settings flash region.  Per-field keys mean an Apply* command
-// only rewrites the changed field — others stay where they are.  At
-// our write cadence the wear cost is negligible.
-//
-// Schema (key → value type):
-//   KEY_CHANNEL         → u32     channel index in the active band plan
-//   KEY_BAND_PLAN       → u32     band_plan_storage_id (hash of plan id)
-//   KEY_TX_POWER        → i32     dBm, range MIN_TX_POWER_DBM..=MAX_TX_POWER_DBM
-//   KEY_ACTIVE_KEY_FP   → u32     fingerprint, 0 = "no key" (== `None`)
-//   KEY_SOFT_OFF_INTENT → u32     1 if last run entered soft-off; 0 otherwise.
-//                                 Survives brown-out + battery-pull (unlike the
-//                                 RAM-based wakeflag in the board crate),
-//                                 which is what makes the brief-charging-frame
-//                                 work when USB plug causes a brown-out reset.
-
-pub const KEY_CHANNEL: u8 = 0;
-pub const KEY_BAND_PLAN: u8 = 1;
-pub const KEY_TX_POWER: u8 = 2;
-pub const KEY_ACTIVE_KEY_FP: u8 = 3;
-pub const KEY_SOFT_OFF_INTENT: u8 = 4;
-
-/// Scratch buffer size for sequential-storage's record assembly.
-/// 64 B is comfortable for any of our values (max payload is u32 ≈
-/// 4 B plus overhead).
-const PERSIST_BUF_LEN: usize = 64;
-
-/// Read all `Settings` fields from flash and apply to `settings`.
-/// Fields not present in flash stay at whatever default the caller
-/// seeded `settings` with.  Errors logged but not propagated —
-/// persistence failures fall back to defaults, not fatal.
-pub async fn load_settings<F>(flash: &mut F, range: Range<u32>, settings: &mut Settings)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    let mut buf = [0u8; PERSIST_BUF_LEN];
-    let mut cache = NoCache::new();
-
-    match map::fetch_item::<u8, u32, _>(flash, range.clone(), &mut cache, &mut buf, &KEY_CHANNEL)
-        .await
-    {
-        Ok(Some(v)) => settings.channel = v as u8,
-        Ok(None) => defmt::info!("persist: no stored channel, using default"),
-        Err(e) => defmt::warn!(
-            "persist: load channel failed: {:?}",
-            defmt::Debug2Format(&e)
-        ),
-    }
-    match map::fetch_item::<u8, u32, _>(flash, range.clone(), &mut cache, &mut buf, &KEY_BAND_PLAN)
-        .await
-    {
-        Ok(Some(v)) => match band_plan_from_storage_id(v) {
-            Some(p) => settings.band_plan = p,
-            None => defmt::warn!(
-                "persist: stored band_plan id {} not in this build, using default",
-                v
-            ),
-        },
-        Ok(None) => defmt::info!("persist: no stored band_plan, using default"),
-        Err(e) => defmt::warn!(
-            "persist: load band_plan failed: {:?}",
-            defmt::Debug2Format(&e)
-        ),
-    }
-    match map::fetch_item::<u8, i32, _>(flash, range.clone(), &mut cache, &mut buf, &KEY_TX_POWER)
-        .await
-    {
-        Ok(Some(v)) => settings.tx_power_dbm = v as i8,
-        Ok(None) => defmt::info!("persist: no stored tx_power, using default"),
-        Err(e) => defmt::warn!(
-            "persist: load tx_power failed: {:?}",
-            defmt::Debug2Format(&e)
-        ),
-    }
-    match map::fetch_item::<u8, u32, _>(flash, range, &mut cache, &mut buf, &KEY_ACTIVE_KEY_FP)
-        .await
-    {
-        Ok(Some(0)) => settings.active_key_fp = None,
-        Ok(Some(v)) => settings.active_key_fp = Some(v),
-        Ok(None) => defmt::info!("persist: no stored active_key_fp, using default"),
-        Err(e) => defmt::warn!("persist: load key_fp failed: {:?}", defmt::Debug2Format(&e)),
-    }
-
-    defmt::info!(
-        "persist: loaded ch={} plan_id={=u32:08x} pwr={} key_fp={:?}",
-        settings.channel,
-        band_plan_storage_id(settings.band_plan),
-        settings.tx_power_dbm,
-        settings.active_key_fp,
-    );
-}
-
-async fn save_u32<F>(flash: &mut F, range: Range<u32>, key: u8, value: u32, what: &str)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    let mut buf = [0u8; PERSIST_BUF_LEN];
-    let mut cache = NoCache::new();
-    if let Err(e) =
-        map::store_item::<u8, u32, _>(flash, range, &mut cache, &mut buf, &key, &value).await
-    {
-        defmt::warn!(
-            "persist: save {} failed: {:?}",
-            what,
-            defmt::Debug2Format(&e)
-        );
-    }
-}
-
-async fn save_i32<F>(flash: &mut F, range: Range<u32>, key: u8, value: i32, what: &str)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    let mut buf = [0u8; PERSIST_BUF_LEN];
-    let mut cache = NoCache::new();
-    if let Err(e) =
-        map::store_item::<u8, i32, _>(flash, range, &mut cache, &mut buf, &key, &value).await
-    {
-        defmt::warn!(
-            "persist: save {} failed: {:?}",
-            what,
-            defmt::Debug2Format(&e)
-        );
-    }
-}
-
-pub async fn save_channel<F>(flash: &mut F, range: Range<u32>, ch: u8)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    save_u32(flash, range, KEY_CHANNEL, ch as u32, "channel").await;
-}
-
-pub async fn save_band_plan<F>(flash: &mut F, range: Range<u32>, plan: BandPlan)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    save_u32(
-        flash,
-        range,
-        KEY_BAND_PLAN,
-        band_plan_storage_id(plan),
-        "band_plan",
-    )
-    .await;
-}
-
-pub async fn save_tx_power<F>(flash: &mut F, range: Range<u32>, dbm: i8)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    save_i32(flash, range, KEY_TX_POWER, dbm as i32, "tx_power").await;
-}
-
-pub async fn save_active_key<F>(flash: &mut F, range: Range<u32>, fp: Option<u32>)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    save_u32(flash, range, KEY_ACTIVE_KEY_FP, fp.unwrap_or(0), "key_fp").await;
-}
-
-/// Persist the soft-off intent flag.  Set from [`enter_soft_off`]
-/// just before the system-off SVC.  Flash-backed because USB-plug
-/// events sometimes brown-out the chip on the T114 (TP4054 mode-
-/// switch transient or ESD on the cable shield) — RAM wakeflag is
-/// wiped, but flash survives, so the next boot still recognises
-/// "we meant to be off."
-pub async fn save_soft_off_intent<F>(flash: &mut F, range: Range<u32>, intent: bool)
-where
-    F: embedded_storage_async::nor_flash::MultiwriteNorFlash,
-{
-    save_u32(
-        flash,
-        range,
-        KEY_SOFT_OFF_INTENT,
-        if intent { 1 } else { 0 },
-        "soft_off_intent",
-    )
-    .await;
-}
+// The key schema and the load / save functions live in `core/persist`
+// (`osrf_persist`), shared with the audio units; re-exported here so
+// the profiles keep their `app::save_*` paths.
+pub use osrf_persist::*;
 
 /// Scratch buffer size for [`load_keys`] / [`save_key`] /
 /// [`remove_key`].  Holds one [`KEY_RECORD_BYTES`]-byte value plus

@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fe438c63458706e03479442743baae6c88256498e6431708f6dfc520a26515d3"
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -60,12 +66,77 @@ dependencies = [
 ]
 
 [[package]]
+name = "anstream"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "824a212faf96e9acacdbd09febd34438f8f711fb84e09a8916013cd7815ca28d"
+dependencies = [
+ "anstyle",
+ "anstyle-parse",
+ "anstyle-query",
+ "anstyle-wincon",
+ "colorchoice",
+ "is_terminal_polyfill",
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle"
+version = "1.0.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
+
+[[package]]
+name = "anstyle-parse"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52ce7f38b242319f7cabaa6813055467063ecdc9d355bbb4ce0c68908cd8130e"
+dependencies = [
+ "utf8parse",
+]
+
+[[package]]
+name = "anstyle-query"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
+name = "anstyle-wincon"
+version = "3.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
+dependencies = [
+ "anstyle",
+ "once_cell_polyfill",
+ "windows-sys",
+]
+
+[[package]]
+name = "arrayvec"
+version = "0.7.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
+
+[[package]]
 name = "as-slice"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "516b6b4f0e40d50dcda9365d53964ec74560ad4284da2e7fc97122cd83174516"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "ascii-canvas"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef1e3e699d84ab1b0911a1010c5c106aa34ae89aeac103be5ce0c3859db1e891"
+dependencies = [
+ "term",
 ]
 
 [[package]]
@@ -88,6 +159,27 @@ checksum = "5deb64efa5bd81e31fcd1938615a6d98c82eafcbcd787162b6f63b91d6bac5b3"
 dependencies = [
  "rustc_version",
 ]
+
+[[package]]
+name = "bbqueue"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3baa8859d1a4c7411039a75c0599a4640ef1c9a8fc811e4325b00e6cfe0a55"
+
+[[package]]
+name = "bit-set"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
+dependencies = [
+ "bit-vec",
+]
+
+[[package]]
+name = "bit-vec"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
 
 [[package]]
 name = "bit_field"
@@ -225,6 +317,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap"
+version = "4.6.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "473c7e07f409a8d772161724aa8db6a765a2532a70f9667eeb7b49d3d02fbdca"
+dependencies = [
+ "clap_builder",
+ "clap_derive",
+]
+
+[[package]]
+name = "clap_builder"
+version = "4.6.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b48fea5a88e9ae728a2dcbedbfc0e730f7d60da42e1cb049a83c9fb8b789889"
+dependencies = [
+ "anstream",
+ "anstyle",
+ "clap_lex",
+ "strsim 0.11.1",
+]
+
+[[package]]
+name = "clap_derive"
+version = "4.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d012d2b9d65aca7f18f4d9878a045bc17899bba951561ba5ec3c2ba1eed9a061"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "clap_lex"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
+
+[[package]]
+name = "codespan-reporting"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e"
+dependencies = [
+ "termcolor",
+ "unicode-width",
+]
+
+[[package]]
+name = "colorchoice"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
+
+[[package]]
 name = "cordyceps"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -274,6 +422,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "crc-any"
+version = "2.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46db9f663dfb869b80fcf59e32d7a80fc6c464a4f6328f3f06a00f5e36d05f8c"
+dependencies = [
+ "debug-helper",
+]
+
+[[package]]
+name = "crc32fast"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8498c871161e1742aaa9d52551b2d6ebdd4c3d45a3be423e3728f33b955be550"
+dependencies = [
+ "cfg-if",
 ]
 
 [[package]]
@@ -378,6 +544,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "debug-helper"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80a4af69c60438a1a82af89d362f4729fd38db7b73f305a237636fad31ceb2bf"
+
+[[package]]
 name = "defmt"
 version = "0.3.100"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,9 +592,9 @@ dependencies = [
 
 [[package]]
 name = "defmt-rtt"
-version = "1.1.0"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93d5a25c99d89c40f5676bec8cefe0614f17f0f40e916f98e345dae941807f9e"
+checksum = "05144944c117db54127a8ac17a3c9a28d55e7047bfddb950bcd20b4a94c79b10"
 dependencies = [
  "critical-section",
  "defmt 1.0.1",
@@ -474,6 +646,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
+]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.6.0"
+
+[[package]]
+name = "either"
+version = "1.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
+
+[[package]]
+name = "embassy-embedded-hal"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "554e3e840696f54b4c9afcf28a0f24da431c927f4151040020416e7393d6d0d8"
+dependencies = [
+ "embassy-futures",
+ "embassy-hal-internal 0.3.0",
+ "embassy-sync 0.7.2",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-storage",
+ "embedded-storage-async",
+ "nb 1.1.0",
 ]
 
 [[package]]
@@ -536,6 +735,18 @@ checksum = "dc2d050bdc5c21e0862a89256ed8029ae6c290a93aecefc73084b3002cdebb01"
 
 [[package]]
 name = "embassy-hal-internal"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95285007a91b619dc9f26ea8f55452aa6c60f7115a4edc05085cd2bd3127cd7a"
+dependencies = [
+ "cortex-m",
+ "critical-section",
+ "defmt 1.0.1",
+ "num-traits",
+]
+
+[[package]]
+name = "embassy-hal-internal"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f10ce10a4dfdf6402d8e9bd63128986b96a736b1a0a6680547ed2ac55d55dba"
@@ -556,6 +767,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-net"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "347bc855bdbdf50ed9c5a1d80e8204badb0ba149b8732dde38e1e9708ed9d313"
+dependencies = [
+ "defmt 1.0.1",
+ "document-features",
+ "embassy-net-driver",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embedded-io-async 0.7.0",
+ "embedded-nal-async",
+ "heapless 0.9.2",
+ "managed",
+ "smoltcp",
+]
+
+[[package]]
 name = "embassy-net-driver"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -570,9 +799,24 @@ version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a07d2eb9f05a6fc876500949856ea1be40773d866d8cb99384f72d0ae4568c16"
 dependencies = [
+ "defmt 1.0.1",
  "embassy-futures",
  "embassy-net-driver",
  "embassy-sync 0.8.0",
+]
+
+[[package]]
+name = "embassy-net-wiznet"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "336e290ec0eedc19e9d0a948d2f715ea187de79da517a0a24e55553c1a185ab8"
+dependencies = [
+ "defmt 1.0.1",
+ "embassy-futures",
+ "embassy-net-driver-channel",
+ "embassy-time",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -588,7 +832,7 @@ dependencies = [
  "critical-section",
  "defmt 1.0.1",
  "document-features",
- "embassy-embedded-hal",
+ "embassy-embedded-hal 0.6.0",
  "embassy-futures",
  "embassy-hal-internal 0.5.0",
  "embassy-sync 0.8.0",
@@ -609,6 +853,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-rp"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af8d5ac11a8bc209d359ad98bb10a10f786471dd474790f3a4f991c77ae94f6f"
+dependencies = [
+ "cfg-if",
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "document-features",
+ "embassy-embedded-hal 0.5.0",
+ "embassy-futures",
+ "embassy-hal-internal 0.3.0",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embassy-usb-driver",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-nb",
+ "embedded-io 0.6.1",
+ "embedded-io-async 0.6.1",
+ "embedded-storage",
+ "embedded-storage-async",
+ "fixed",
+ "nb 1.1.0",
+ "pio",
+ "rand_core 0.6.4",
+ "rand_core 0.9.5",
+ "rp-pac",
+ "rp2040-boot2",
+ "sha2-const-stable",
+ "smart-leds",
+]
+
+[[package]]
 name = "embassy-stm32"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -624,7 +907,7 @@ dependencies = [
  "critical-section",
  "defmt 1.0.1",
  "document-features",
- "embassy-embedded-hal",
+ "embassy-embedded-hal 0.6.0",
  "embassy-futures",
  "embassy-hal-internal 0.5.0",
  "embassy-net-driver",
@@ -676,6 +959,20 @@ dependencies = [
 
 [[package]]
 name = "embassy-sync"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73974a3edbd0bd286759b3d483540f0ebef705919a5f56f4fc7709066f71689b"
+dependencies = [
+ "cfg-if",
+ "critical-section",
+ "embedded-io-async 0.6.1",
+ "futures-core",
+ "futures-sink",
+ "heapless 0.8.0",
+]
+
+[[package]]
+name = "embassy-sync"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7bbd85cf5a5ae56bdf26f618364af642d1d0a4e245cdd75cd9aabda382f65a81"
@@ -700,6 +997,7 @@ dependencies = [
  "defmt 1.0.1",
  "document-features",
  "embassy-time-driver",
+ "embassy-time-queue-utils",
  "embedded-hal 0.2.7",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -732,6 +1030,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a25746d8b152b72fbf2a217f489a083dbbe243f281f09184a1f2cfbe9bbb245f"
 dependencies = [
  "bitflags 2.11.1",
+ "defmt 1.0.1",
  "embassy-futures",
  "embassy-net-driver-channel",
  "embassy-sync 0.8.0",
@@ -890,6 +1189,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-nal"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c56a28be191a992f28f178ec338a0bf02f63d7803244add736d026a471e6ed77"
+dependencies = [
+ "nb 1.1.0",
+]
+
+[[package]]
+name = "embedded-nal-async"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb5a1bd585135d302f8f6d7de329310938093da6271b37a6c94b8798795c0c6d"
+dependencies = [
+ "embedded-io-async 0.7.0",
+ "embedded-nal",
+]
+
+[[package]]
 name = "embedded-storage"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -905,6 +1223,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ena"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eabffdaee24bd1bf95c5ef7cec31260444317e72ea56c4c91750e8b7ee58d5f1"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "encode_unicode"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -915,6 +1242,15 @@ name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
+
+[[package]]
+name = "fdeflate"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
+dependencies = [
+ "simd-adler32",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -932,6 +1268,23 @@ dependencies = [
  "bytemuck",
  "half",
  "typenum",
+]
+
+[[package]]
+name = "fixedbitset"
+version = "0.5.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
+
+[[package]]
+name = "flate2"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.9.1",
+ "zlib-rs",
 ]
 
 [[package]]
@@ -986,6 +1339,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cecba35d7ad927e23624b22ad55235f2239cfa44fd10428eecbeba6d6a717718"
 
 [[package]]
+name = "futures-macro"
+version = "0.3.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e835b70203e41293343137df5c0664546da5745f82ec9b84d40be8336958447b"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
 name = "futures-sink"
 version = "0.3.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1004,6 +1368,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "389ca41296e6190b48053de0321d02a77f32f8a5d2461dd38762c0593805c6d6"
 dependencies = [
  "futures-core",
+ "futures-macro",
  "futures-sink",
  "futures-task",
  "pin-project-lite",
@@ -1086,15 +1451,127 @@ version = "0.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af2455f757db2b292a9b1768c4b70186d443bcb3b316252d6b540aec1cd89ed"
 dependencies = [
+ "defmt 1.0.1",
  "hash32",
  "stable_deref_trait",
 ]
+
+[[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hound"
+version = "3.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "ident_case"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+
+[[package]]
+name = "imxrt-boot-gen"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac882631c124a0fcb2f9f5969e5e81ff8fc6c68ffb82d2728a6d1264d1647ac1"
+
+[[package]]
+name = "imxrt-dma"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0fd44f861bfa8cb39efcf6461461ed3c91c63f629c3811abc00c4310f7629ef"
+dependencies = [
+ "critical-section",
+ "ral-registers",
+]
+
+[[package]]
+name = "imxrt-enet"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f87bb71b1b16a792039147b5e726ea3da86f75bc9b55f2daf0471eab566afb"
+dependencies = [
+ "imxrt-ral",
+ "mdio",
+ "smoltcp",
+]
+
+[[package]]
+name = "imxrt-hal"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfcef664c97cc60f6fc3b74ff858ff84b95de89bcfad9884dd0d97823c17d71"
+dependencies = [
+ "bitflags 2.11.1",
+ "cfg-if",
+ "cortex-m",
+ "embedded-hal 0.2.7",
+ "embedded-hal 1.0.0",
+ "embedded-io 0.7.1",
+ "futures",
+ "imxrt-dma",
+ "imxrt-iomuxc",
+ "imxrt-ral",
+ "nb 1.1.0",
+ "ral-registers",
+]
+
+[[package]]
+name = "imxrt-iomuxc"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e49e4e4a4f2c73284ec46cd459a9c4eb7d93b8876a8a6cf5cd379e36e677bc83"
+
+[[package]]
+name = "imxrt-log"
+version = "0.2.0"
+dependencies = [
+ "bbqueue",
+ "critical-section",
+ "defmt 1.0.1",
+ "imxrt-hal",
+ "imxrt-usbd",
+ "static_cell",
+ "usb-device",
+ "usbd-serial",
+]
+
+[[package]]
+name = "imxrt-ral"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1273a68b30fa03f8f3045e4fe717c4abf1e168abc4c80c6f2fdee4d0885d7f79"
+dependencies = [
+ "cortex-m",
+ "ral-registers",
+]
+
+[[package]]
+name = "imxrt-rt"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b81c0476ff55fd74e2ef722640a786eceb82b9a184b6fe0c7d8e84f253cd1916"
+dependencies = [
+ "cfg-if",
+ "cortex-m-rt",
+]
+
+[[package]]
+name = "imxrt-usbd"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acac3ea0fc5a0f2cdfe5cf9da318a24b9ee5eb4a51bed893d0637e0d2b78e01f"
+dependencies = [
+ "bitflags 2.11.1",
+ "cortex-m",
+ "imxrt-ral",
+ "usb-device",
+]
 
 [[package]]
 name = "indexmap"
@@ -1116,6 +1593,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "is_terminal_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "itertools"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.98"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1125,6 +1617,47 @@ dependencies = [
  "futures-util",
  "once_cell",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "keccak"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
+dependencies = [
+ "cpufeatures",
+]
+
+[[package]]
+name = "lalrpop"
+version = "0.22.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba4ebbd48ce411c1d10fb35185f5a51a7bfa3d8b24b4e330d30c9e3a34129501"
+dependencies = [
+ "ascii-canvas",
+ "bit-set",
+ "ena",
+ "itertools",
+ "lalrpop-util",
+ "petgraph",
+ "pico-args",
+ "regex",
+ "regex-syntax",
+ "sha3",
+ "string_cache",
+ "term",
+ "unicode-xid",
+ "walkdir",
+]
+
+[[package]]
+name = "lalrpop-util"
+version = "0.22.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5baa5e9ff84f1aefd264e6869907646538a52147a755d494517a8007fb48733"
+dependencies = [
+ "regex-automata",
+ "rustversion",
 ]
 
 [[package]]
@@ -1146,6 +1679,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
+name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
 name = "log"
 version = "0.4.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1163,6 +1705,12 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "managed"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ca88d725a0a943b096803bd34e73a4437208b6077654cc4ecb2947a5f91618d"
 
 [[package]]
 name = "matchers"
@@ -1187,6 +1735,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mdio"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0ca02e3a69fbdda183fba6edc8be085dd508ffdfc700cdcf35c85236f571e95"
+
+[[package]]
 name = "memchr"
 version = "2.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1197,6 +1751,26 @@ name = "micromath"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3c8dda44ff03a2f238717214da50f65d5a53b45cd213a7370424ffdb6fae815"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
+
+[[package]]
+name = "miniz_oxide"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
 
 [[package]]
 name = "nb"
@@ -1212,6 +1786,12 @@ name = "nb"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d5439c4ad607c3c23abf66de8c8bf57ba8adcd1f129e699851a6e43935d339d"
+
+[[package]]
+name = "new_debug_unreachable"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nrf-pac"
@@ -1307,10 +1887,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "once_cell_polyfill"
+version = "1.70.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
 name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
+
+[[package]]
+name = "osrf-app-audio-link"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "heapless 0.9.2",
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-phy-api",
+ "osrf-ui",
+]
 
 [[package]]
 name = "osrf-app-blink"
@@ -1322,12 +1928,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-app-codec-bench"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "defmt 1.0.1",
+ "embassy-time",
+ "osrf-audio",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-link-mode",
+]
+
+[[package]]
 name = "osrf-app-link-bench"
 version = "0.1.0"
 dependencies = [
  "defmt 1.0.1",
  "embassy-time",
  "osrf-link-runtime",
+]
+
+[[package]]
+name = "osrf-app-m7-bench"
+version = "0.1.0"
+dependencies = [
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-link-mode",
+ "osrf-phy-api",
+ "osrf-stream",
 ]
 
 [[package]]
@@ -1368,6 +2000,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-app-stream-bench"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embassy-futures",
+ "embassy-time",
+ "osrf-stream",
+]
+
+[[package]]
 name = "osrf-app-ui-bench"
 version = "0.1.0"
 dependencies = [
@@ -1393,10 +2035,42 @@ dependencies = [
  "heapless 0.9.2",
  "osrf-app-midi-node",
  "osrf-driver-input-joystick5way",
+ "osrf-link-mode",
  "osrf-link-runtime",
  "osrf-panic-log",
+ "osrf-persist",
  "osrf-ui",
  "sequential-storage",
+]
+
+[[package]]
+name = "osrf-audio"
+version = "0.1.0"
+dependencies = [
+ "osrf-chanplan-tables",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-fec",
+ "osrf-link-mode",
+ "osrf-phy-api",
+]
+
+[[package]]
+name = "osrf-audio-runtime"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "heapless 0.9.2",
+ "osrf-audio",
+ "osrf-codec",
+ "osrf-control",
+ "osrf-crypto",
+ "osrf-link-mode",
+ "osrf-phy-api",
+ "osrf-stream",
+ "osrf-ui",
 ]
 
 [[package]]
@@ -1416,6 +2090,59 @@ dependencies = [
  "osrf-radio-sx126x",
  "panic-probe",
  "ssd1306",
+]
+
+[[package]]
+name = "osrf-board-pico-panel"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "embassy-executor",
+ "embassy-rp",
+ "embassy-time",
+ "embedded-hal-bus",
+ "osrf-driver-display-st7789",
+ "osrf-panel",
+]
+
+[[package]]
+name = "osrf-board-pico2"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "defmt 1.0.1",
+ "embassy-embedded-hal 0.5.0",
+ "embassy-futures",
+ "embassy-rp",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-bus",
+ "fixed",
+ "osrf-audio",
+ "osrf-codec",
+ "osrf-driver-display-st7789",
+ "osrf-driver-input-joystick5way",
+ "osrf-radio-si446x",
+ "osrf-radio-sx126x",
+ "osrf-stream",
+ "pio",
+ "rp-pac",
+ "static_cell",
+]
+
+[[package]]
+name = "osrf-board-rt1176"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "defmt 1.0.1",
+ "imxrt-boot-gen",
+ "imxrt-hal",
+ "imxrt-iomuxc",
+ "imxrt-ral",
+ "miniz_oxide 0.8.9",
 ]
 
 [[package]]
@@ -1445,15 +2172,150 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-board-teensy41"
+version = "0.1.0"
+dependencies = [
+ "bbqueue",
+ "cortex-m",
+ "critical-section",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-bus",
+ "imxrt-enet",
+ "imxrt-log",
+ "imxrt-usbd",
+ "osrf-app-codec-bench",
+ "osrf-app-radio-bench",
+ "osrf-codec",
+ "osrf-phy-api",
+ "osrf-phy-si446x-packet",
+ "osrf-radio-si446x",
+ "osrf-stream",
+ "smoltcp",
+ "static_cell",
+ "teensy4-bsp",
+ "teensy4-panic",
+ "usb-device",
+ "usbd-serial",
+]
+
+[[package]]
+name = "osrf-chanplan"
+version = "0.1.0"
+
+[[package]]
+name = "osrf-chanplan-tables"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
+name = "osrf-chanplan-tool"
+version = "0.1.0"
+dependencies = [
+ "osrf-chanplan",
+ "osrf-chanplan-tables",
+ "osrf-clock-plan",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "osrf-clock-plan"
+version = "0.1.0"
+
+[[package]]
+name = "osrf-codec"
+version = "0.1.0"
+
+[[package]]
+name = "osrf-codec-lab"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "hound",
+ "osrf-audio",
+ "osrf-codec",
+ "osrf-fec",
+ "osrf-link-mode",
+ "osrf-phy-api",
+ "osrf-stream",
+]
+
+[[package]]
+name = "osrf-control"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "heapless 0.9.2",
+ "osrf-chanplan-tables",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-web-ui",
+ "sha2",
+]
+
+[[package]]
+name = "osrf-control-mock"
+version = "0.1.0"
+dependencies = [
+ "heapless 0.9.2",
+ "osrf-control",
+ "osrf-web-ui",
+]
+
+[[package]]
 name = "osrf-crypto"
 version = "0.1.0"
 dependencies = [
  "aes",
  "ccm",
+ "chacha20",
  "chacha20poly1305",
  "defmt 1.0.1",
  "heapless 0.9.2",
+ "poly1305",
  "sha2",
+]
+
+[[package]]
+name = "osrf-driver-audio-nau88c22"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "osrf-driver-audio-pcm186x"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "osrf-driver-audio-sgtl5000"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "osrf-driver-audio-tlv320dac3100"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -1479,6 +2341,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-fec"
+version = "0.1.0"
+
+[[package]]
+name = "osrf-fw-package"
+version = "0.1.0"
+dependencies = [
+ "ed25519-compact",
+ "sha2",
+]
+
+[[package]]
 name = "osrf-link"
 version = "0.1.0"
 dependencies = [
@@ -1488,6 +2362,16 @@ dependencies = [
  "heapless 0.9.2",
  "osrf-crypto",
  "osrf-protocols-midi-v1",
+]
+
+[[package]]
+name = "osrf-link-mode"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "osrf-codec",
+ "osrf-fec",
+ "osrf-mix-label",
 ]
 
 [[package]]
@@ -1514,6 +2398,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-mix-label"
+version = "0.1.0"
+
+[[package]]
+name = "osrf-mix-layout"
+version = "0.1.0"
+dependencies = [
+ "heapless 0.9.2",
+]
+
+[[package]]
+name = "osrf-panel"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
+ "embedded-hal-async",
+ "heapless 0.9.2",
+ "osrf-mix-label",
+ "osrf-mix-layout",
+ "sha2",
+]
+
+[[package]]
+name = "osrf-panel-preview"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
+ "osrf-app-audio-link",
+ "osrf-control",
+ "osrf-driver-display-st7789",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-panel",
+ "png",
+]
+
+[[package]]
 name = "osrf-panic-log"
 version = "0.1.0"
 dependencies = [
@@ -1525,8 +2446,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-persist"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-storage-async",
+ "osrf-chanplan-tables",
+ "osrf-link-mode",
+ "osrf-ui",
+ "sequential-storage",
+]
+
+[[package]]
 name = "osrf-phy-api"
 version = "0.1.0"
+
+[[package]]
+name = "osrf-phy-si446x-packet"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "osrf-phy-api",
+ "osrf-radio-si446x",
+]
+
+[[package]]
+name = "osrf-phy-si446x-stream"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embassy-time",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "osrf-phy-api",
+ "osrf-radio-si446x",
+ "osrf-stream",
+]
 
 [[package]]
 name = "osrf-phy-sx126x"
@@ -1654,6 +2610,365 @@ dependencies = [
  "osrf-board-dx-lr30",
  "panic-probe",
  "ssd1306",
+]
+
+[[package]]
+name = "osrf-profile-pico-panel"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "embassy-executor",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embedded-graphics",
+ "osrf-board-pico-panel",
+ "osrf-driver-display-st7789",
+ "osrf-mix-layout",
+ "osrf-panel",
+]
+
+[[package]]
+name = "osrf-profile-pico-panel-loader"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "embassy-executor",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embedded-graphics",
+ "osrf-board-pico-panel",
+ "osrf-driver-display-st7789",
+ "osrf-panel",
+]
+
+[[package]]
+name = "osrf-profile-pico2-audio-app"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-rp",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "heapless 0.9.2",
+ "osrf-app-audio-link",
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-board-pico2",
+ "osrf-chanplan-tables",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-driver-audio-sgtl5000",
+ "osrf-driver-display-st7789",
+ "osrf-driver-input-joystick5way",
+ "osrf-link-mode",
+ "osrf-persist",
+ "osrf-phy-api",
+ "osrf-phy-si446x-stream",
+ "osrf-phy-sx126x",
+ "osrf-radio-si446x",
+ "osrf-radio-sx126x",
+ "osrf-stream",
+ "osrf-ui",
+ "panic-probe",
+ "static_cell",
+ "toml",
+]
+
+[[package]]
+name = "osrf-profile-pico2-blink"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-time",
+ "osrf-app-blink",
+ "osrf-board-pico2",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-codec-bench"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-rp",
+ "embassy-time",
+ "osrf-app-codec-bench",
+ "osrf-board-pico2",
+ "osrf-codec",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-cw"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-time",
+ "osrf-board-pico2",
+ "osrf-radio-sx126x",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-i2s-loop"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "osrf-app-audio-link",
+ "osrf-audio",
+ "osrf-board-pico2",
+ "osrf-driver-audio-sgtl5000",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-net-spike"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-net",
+ "embassy-net-wiznet",
+ "embassy-rp",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-hal-bus",
+ "embedded-io-async 0.7.0",
+ "heapless 0.9.2",
+ "osrf-board-pico2",
+ "panic-probe",
+ "static_cell",
+]
+
+[[package]]
+name = "osrf-profile-pico2-pack-ui"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "osrf-board-pico2",
+ "osrf-driver-display-st7789",
+ "osrf-driver-input-joystick5way",
+ "osrf-link-mode",
+ "osrf-ui",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-radio-rx"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "osrf-app-radio-bench",
+ "osrf-board-pico2",
+ "osrf-phy-api",
+ "osrf-phy-si446x-packet",
+ "osrf-radio-si446x",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-radio-tx"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-time",
+ "osrf-app-radio-bench",
+ "osrf-board-pico2",
+ "osrf-phy-api",
+ "osrf-phy-si446x-packet",
+ "osrf-radio-si446x",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-si4463-partinfo"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-time",
+ "osrf-board-pico2",
+ "osrf-radio-si446x",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-si4463-pn9-rx"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "osrf-board-pico2",
+ "osrf-radio-si446x",
+ "osrf-stream",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-si4463-sweep-rx"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "osrf-board-pico2",
+ "osrf-phy-api",
+ "osrf-phy-si446x-packet",
+ "osrf-radio-si446x",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-pico2-stream-loop"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "defmt-rtt",
+ "embassy-executor",
+ "embassy-time",
+ "osrf-app-stream-bench",
+ "osrf-board-pico2",
+ "osrf-stream",
+ "panic-probe",
+]
+
+[[package]]
+name = "osrf-profile-rt1176-audio-app"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-futures",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "imxrt-boot-gen",
+ "imxrt-hal",
+ "imxrt-iomuxc",
+ "imxrt-log",
+ "imxrt-ral",
+ "imxrt-rt",
+ "imxrt-usbd",
+ "osrf-app-m7-bench",
+ "osrf-audio",
+ "osrf-board-rt1176",
+ "osrf-codec",
+ "osrf-driver-audio-nau88c22",
+ "osrf-link-mode",
+ "osrf-rt1176-ipc",
+ "toml",
+]
+
+[[package]]
+name = "osrf-profile-rt1176-rack-app"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-bus",
+ "heapless 0.9.2",
+ "imxrt-boot-gen",
+ "imxrt-hal",
+ "imxrt-iomuxc",
+ "imxrt-log",
+ "imxrt-ral",
+ "imxrt-rt",
+ "imxrt-usbd",
+ "osrf-app-audio-link",
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-board-rt1176",
+ "osrf-chanplan-tables",
+ "osrf-codec",
+ "osrf-crypto",
+ "osrf-driver-audio-pcm186x",
+ "osrf-fw-package",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-panel",
+ "osrf-persist",
+ "osrf-phy-api",
+ "osrf-phy-si446x-stream",
+ "osrf-radio-si446x",
+ "osrf-rt1176-ipc",
+ "osrf-stream",
+ "osrf-ui",
+ "sha2",
+ "toml",
 ]
 
 [[package]]
@@ -1904,11 +3219,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-profile-teensy41-audio-app"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-hal-bus",
+ "heapless 0.9.2",
+ "imxrt-log",
+ "imxrt-ral",
+ "imxrt-rt",
+ "osrf-app-audio-link",
+ "osrf-app-m7-bench",
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-chanplan-tables",
+ "osrf-clock-plan",
+ "osrf-codec",
+ "osrf-control",
+ "osrf-crypto",
+ "osrf-driver-audio-pcm186x",
+ "osrf-driver-audio-sgtl5000",
+ "osrf-driver-audio-tlv320dac3100",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-panel",
+ "osrf-persist",
+ "osrf-phy-api",
+ "osrf-phy-si446x-stream",
+ "osrf-radio-si446x",
+ "osrf-stream",
+ "osrf-ui",
+ "static_cell",
+ "teensy4-bsp",
+ "toml",
+]
+
+[[package]]
 name = "osrf-protocols-midi-v1"
 version = "0.1.0"
 dependencies = [
  "defmt 1.0.1",
  "heapless 0.9.2",
+]
+
+[[package]]
+name = "osrf-radio-si446x"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.0.1",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -1923,6 +3294,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "osrf-rt1176-first-stage"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "imxrt-boot-gen",
+ "imxrt-ral",
+ "imxrt-rt",
+ "osrf-board-rt1176",
+ "sha2",
+]
+
+[[package]]
+name = "osrf-rt1176-ipc"
+version = "0.1.0"
+dependencies = [
+ "heapless 0.9.2",
+ "osrf-app-audio-link",
+ "osrf-control",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-panel",
+]
+
+[[package]]
+name = "osrf-rt1176-m4"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "defmt 1.0.1",
+ "imxrt-ral",
+ "imxrt-usbd",
+ "osrf-rt1176-ipc",
+ "usb-device",
+ "usbd-serial",
+]
+
+[[package]]
+name = "osrf-rt1176-rack-m4"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "critical-section",
+ "defmt 1.0.1",
+ "embassy-sync 0.8.0",
+ "embassy-time",
+ "embassy-time-driver",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "heapless 0.9.2",
+ "imxrt-hal",
+ "imxrt-iomuxc",
+ "imxrt-ral",
+ "osrf-app-audio-link",
+ "osrf-audio",
+ "osrf-audio-runtime",
+ "osrf-chanplan-tables",
+ "osrf-control",
+ "osrf-crypto",
+ "osrf-driver-audio-pcm186x",
+ "osrf-link-mode",
+ "osrf-mix-layout",
+ "osrf-panel",
+ "osrf-phy-si446x-stream",
+ "osrf-radio-si446x",
+ "osrf-rt1176-ipc",
+ "osrf-ui",
+ "osrf-web-ui",
+ "smoltcp",
+]
+
+[[package]]
+name = "osrf-rt1176-ramflasher"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "defmt 1.0.1",
+ "osrf-board-rt1176",
+]
+
+[[package]]
+name = "osrf-stream"
+version = "0.1.0"
+dependencies = [
+ "osrf-phy-api",
+]
+
+[[package]]
 name = "osrf-ui"
 version = "0.1.0"
 dependencies = [
@@ -1930,15 +3392,37 @@ dependencies = [
  "embedded-graphics",
  "embedded-graphics-core",
  "heapless 0.9.2",
+ "osrf-chanplan-tables",
  "osrf-crypto",
  "osrf-driver-input-joystick5way",
+ "osrf-link-mode",
  "toml",
+]
+
+[[package]]
+name = "osrf-ui-preview"
+version = "0.1.0"
+dependencies = [
+ "heapless 0.9.2",
+ "osrf-driver-display-st7789",
+ "osrf-driver-input-joystick5way",
+ "osrf-link-mode",
+ "osrf-ui",
+ "png",
+]
+
+[[package]]
+name = "osrf-web-ui"
+version = "0.1.0"
+dependencies = [
+ "flate2",
 ]
 
 [[package]]
 name = "osrf-xtask"
 version = "0.1.0"
 dependencies = [
+ "osrf-clock-plan",
  "serde",
  "toml",
 ]
@@ -1954,10 +3438,125 @@ dependencies = [
 ]
 
 [[package]]
+name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link",
+]
+
+[[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "petgraph"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3672b37090dbd86368a4145bc067582552b29c27377cad4e0a306c97f9bd7772"
+dependencies = [
+ "fixedbitset",
+ "indexmap",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67eabc2ef2a60eb7faa00097bd1ffdb5bd28e62bf39990626a582201b7a754e5"
+dependencies = [
+ "siphasher",
+]
+
+[[package]]
+name = "pico-args"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pio"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0ba4153cee9585abc451271aa437d9e8defdea8b468d48ba6b8f098cbe03d7f"
+dependencies = [
+ "pio-core",
+ "pio-proc",
+]
+
+[[package]]
+name = "pio-core"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d90fddc3d67f21bbf93683bc461b05d6a29c708caf3ffb79947d7ff7095406"
+dependencies = [
+ "arrayvec",
+ "num_enum",
+ "paste",
+]
+
+[[package]]
+name = "pio-parser"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "825266c1eaddf54f636d06eefa4bf3c99d774c14ec46a4a6c6e5128a0f10d205"
+dependencies = [
+ "lalrpop",
+ "lalrpop-util",
+ "pio-core",
+]
+
+[[package]]
+name = "pio-proc"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed4a76571f5fe51af43cc80ac870fe0c79cc0cdd686b9002a6c4c84bfdd0176b"
+dependencies = [
+ "codespan-reporting",
+ "lalrpop-util",
+ "pio-core",
+ "pio-parser",
+ "proc-macro-error2",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+]
+
+[[package]]
+name = "png"
+version = "0.17.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
+dependencies = [
+ "bitflags 1.3.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
 
 [[package]]
 name = "poly1305"
@@ -1975,6 +3574,12 @@ name = "portable-atomic"
 version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c33a9471896f1c69cecef8d20cbe2f7accd12527ce60845ff44c153bb2a21b49"
+
+[[package]]
+name = "precomputed-hash"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "proc-macro-error"
@@ -2052,6 +3657,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ral-registers"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46b71a9d9206e8b46714c74255adcaea8b11e0350c1d8456165073c3f75fc81a"
+
+[[package]]
 name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2062,6 +3673,15 @@ name = "rand_core"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
+
+[[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags 2.11.1",
+]
 
 [[package]]
 name = "regex"
@@ -2093,6 +3713,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 
 [[package]]
+name = "rgb"
+version = "0.8.53"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
+
+[[package]]
+name = "rp-pac"
+version = "7.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8af65855c40b2c35079514c5489abffc0429347fef25d8467ff98ad84b4322d3"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+]
+
+[[package]]
+name = "rp2040-boot2"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c92f344f63f950ee36cf4080050e4dce850839b9175da38f9d2ffb69b4dbb21"
+dependencies = [
+ "crc-any",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2108,10 +3753,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
+name = "same-file"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
+dependencies = [
+ "winapi-util",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sdio-host"
@@ -2195,6 +3855,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha2-const-stable"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f179d4e11094a893b82fff208f74d448a7512f99f5a0acbd5c679b705f83ed9"
+
+[[package]]
+name = "sha3"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
+dependencies = [
+ "digest",
+ "keccak",
+]
+
+[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2210,6 +3886,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
+name = "simd-adler32"
+version = "0.3.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "siphasher"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649"
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2220,6 +3908,38 @@ name = "smallvec"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
+
+[[package]]
+name = "smart-leds"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66df34e571fa9993fa6f99131a374d58ca3d694b75f9baac93458fe0d6057bf0"
+dependencies = [
+ "smart-leds-trait",
+]
+
+[[package]]
+name = "smart-leds-trait"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7f4441a131924d58da6b83a7ad765c460e64630cce504376c3a87a2558c487f"
+dependencies = [
+ "rgb",
+]
+
+[[package]]
+name = "smoltcp"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f73d40463bba65efc9adc6370b56df76d563cc46e2482bba58351b4afb7535e"
+dependencies = [
+ "bitflags 1.3.2",
+ "byteorder",
+ "cfg-if",
+ "defmt 0.3.100",
+ "heapless 0.9.2",
+ "managed",
+]
 
 [[package]]
 name = "ssd1306"
@@ -2259,6 +3979,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "static_cell"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0530892bb4fa575ee0da4b86f86c667132a94b74bb72160f58ee5a4afec74c23"
+dependencies = [
+ "portable-atomic",
+]
+
+[[package]]
 name = "stm32-fmc"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2276,6 +4005,18 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "defmt 0.3.100",
+]
+
+[[package]]
+name = "string_cache"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf776ba3fa74f83bf4b63c3dcbbf82173db2632ed8452cb2d891d33f459de70f"
+dependencies = [
+ "new_debug_unreachable",
+ "parking_lot",
+ "phf_shared",
+ "precomputed-hash",
 ]
 
 [[package]]
@@ -2316,6 +4057,74 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "syn"
+version = "3.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12df2e0110f65b775f769bb17ef989067a1d931b2eb822bd4346631eeada89f9"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
+
+[[package]]
+name = "teensy4-bsp"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0510330fd5eb4d84f2feb79a63c10738ff99046ad0776e79e52abda2a59c8308"
+dependencies = [
+ "cortex-m",
+ "imxrt-hal",
+ "imxrt-ral",
+ "imxrt-rt",
+ "imxrt-usbd",
+ "teensy4-fcb",
+ "teensy4-pins",
+]
+
+[[package]]
+name = "teensy4-fcb"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96405c9b853d707246e0cde4df7b6d81f504e4139313fce04e5300eae4909dcc"
+dependencies = [
+ "imxrt-boot-gen",
+]
+
+[[package]]
+name = "teensy4-panic"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d503b918cd7db4e1c1261bc80b0c992e0065369fc08e11fa66e281079c82c57"
+
+[[package]]
+name = "teensy4-pins"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5a2b3046a6101eab154df06a3cd8f413efdfbe182c56b7a843825cac9219fad"
+dependencies = [
+ "imxrt-iomuxc",
+]
+
+[[package]]
+name = "term"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
+name = "termcolor"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
+dependencies = [
+ "winapi-util",
 ]
 
 [[package]]
@@ -2479,6 +4288,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
+name = "unicode-width"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
+
+[[package]]
+name = "unicode-xid"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
 name = "universal-hash"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2534,6 +4355,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "usbd-serial"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "065e4eaf93db81d5adac82d9cef8f8da314cb640fa7f89534b972383f1cf80fc"
+dependencies = [
+ "embedded-hal 0.2.7",
+ "embedded-io 0.6.1",
+ "nb 1.1.0",
+ "usb-device",
+]
+
+[[package]]
+name = "utf8parse"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+
+[[package]]
 name = "uuid"
 version = "1.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2574,6 +4413,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "de437e2a6208b014ab52972a27e59b33fa2920d3e00fe05026167a1c509d19cc"
 dependencies = [
  "vcell",
+]
+
+[[package]]
+name = "walkdir"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b"
+dependencies = [
+ "same-file",
+ "winapi-util",
 ]
 
 [[package]]
@@ -2619,6 +4468,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4e0100b01e9f0d03189a92b96772a1fb998639d981193d7dbab487302513441"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]
@@ -2679,3 +4537,9 @@ name = "zeroize"
 version = "1.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97154e67e32c85465826e8bcc1c59429aaaf107c1e4a9e53c8d8ccd5eff88d0"
+
+[[package]]
+name = "zlib-rs"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34b31d188d9d685a4f9c7b46d6e36631b07058d2cfe190267adce54dc230bf12"

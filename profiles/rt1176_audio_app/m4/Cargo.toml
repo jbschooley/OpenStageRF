@@ -1,0 +1,30 @@
+[package]
+name        = "osrf-rt1176-m4"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 Cortex-M4 image for the dual-core split (DUAL_CORE_PLAN): runs from the M4's own TCMs, started by the M7 image (which embeds it); reports through the shared OCRAM block (osrf-rt1176-ipc); once the M7 hands it USB1, serves the USB log (the M7's defmt bytes from the shared ring) and the firmware update path (staging, the boot ROM's NOR API)."
+
+[package.metadata.osrf]
+target = "thumbv7em-none-eabihf"
+
+[dependencies]
+osrf-rt1176-ipc = { path = "../ipc" }
+cortex-m        = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }
+# set-vtor: the M4 boots from the address in IOMUXC_LPSR_GPR0/1 but its VTOR reads 0 [measured
+# 2026-10-15], so a fault would fetch its vector from address 0: the reset handler sets VTOR
+cortex-m-rt     = { version = "0.7", features = ["device", "set-vtor"] }
+imxrt-ral       = { version = "0.6", features = ["imxrt1176_cm4", "rt"] }
+imxrt-usbd      = "0.4"
+usb-device      = "0.3"
+usbd-serial     = "0.2"
+# only for the workspace's `-Tdefmt.x` link argument on this target; the M4 does not log with
+# defmt (its stream would need its own ELF to decode: the M7 logs what the M4 reports)
+defmt           = { workspace = true }
+
+[[bin]]
+name  = "rt1176_m4"
+path  = "src/main.rs"
+test  = false
+bench = false

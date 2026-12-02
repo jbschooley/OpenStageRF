@@ -6,9 +6,16 @@ target = "thumbv7m-none-eabi"
 # RTT shows nothing at runtime.  Crank to "trace" if you need everything.
 [env]
 DEFMT_LOG = "info"
+# teensy4-bsp's linker script sizes the Teensy 4 stack from this (default 16 KiB); the codec
+# keeps two 18.8 KB SubbandAdpcmFx states on the stack, which overflowed into the USB logger's
+# buffers (silent board, LED stuck on) until this was raised -- found 2026-09-17 on the bench.
+TEENSY4_STACK_SIZE = "196608"
 
 [alias]
 xtask = "run --target aarch64-apple-darwin -p osrf-xtask --"
+codec-lab = "run --release --target aarch64-apple-darwin -p osrf-codec-lab --"
+control-mock = "run --release --target aarch64-apple-darwin -p osrf-control-mock --"
+chanplan = "run --release --target aarch64-apple-darwin -p osrf-chanplan-tool --"
 
 [target.thumbv7m-none-eabi]
 runner = "probe-rs run --chip STM32F103C8"
@@ -23,7 +30,21 @@ rustflags = [
 # on probe-rs 0.31 with our defmt-rtt setup; without it the program runs but
 # RTT output never reaches the terminal.
 runner = "probe-rs run --chip nRF52840_xxAA --rtt-scan-memory"
+# NOTE: the linker SCRIPT is chosen per board in each board's build.rs
+# (t114/nRF -> cortex-m-rt's link.x; teensy41/i.MX-RT -> imxrt-rt's t4link.x),
+# because both build for this same triple but use different runtimes. Only the
+# common defmt.x lives here.
+rustflags = [
+    "-C", "link-arg=-Tdefmt.x",
+]
+
+[target.thumbv8m.main-none-eabihf]
+# RP2350 (Pico 2).  probe-rs knows the chip as `RP235x`.  The Cortex-M33 has
+# the DSP extension; +dsp lets the codec's inline assembly use its packed
+# 16-bit multiply-accumulates (core/codec/src/fx.rs).
+runner = "probe-rs run --chip RP235x"
 rustflags = [
     "-C", "link-arg=-Tlink.x",
     "-C", "link-arg=-Tdefmt.x",
+    "-C", "target-feature=+dsp",
 ]

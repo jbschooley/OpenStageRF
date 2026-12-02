@@ -1,0 +1,31 @@
+[package]
+name        = "osrf-rt1176-first-stage"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 rack first stage: booted by the ROM from NOR offset 0, it picks slot A or B from the boot records (osrf_board_rt1176::slots), checks the slot's SHA-256, counts a trial's boots, maps slot B onto slot A's addresses with the FlexSPI remap and jumps into the main image. Never updated by a package."
+
+[package.metadata.osrf]
+board  = "rt1176"
+target = "thumbv7em-none-eabihf"
+
+[dependencies]
+osrf-board-rt1176 = { workspace = true }
+imxrt-rt          = { version = "0.1.4", features = ["device"] }
+imxrt-ral         = { version = "0.6", features = ["imxrt1176_cm7", "rt"] }
+imxrt-boot-gen    = "0.4"
+cortex-m          = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }
+cortex-m-rt       = "0.7"
+sha2              = { workspace = true }
+# only for the workspace's `-Tdefmt.x` link argument on this target; nothing logs
+defmt             = { workspace = true }
+
+[build-dependencies]
+imxrt-rt = { version = "0.1.4", features = ["device"] }
+
+[[bin]]
+name  = "rt1176_first_stage"
+path  = "src/main.rs"
+test  = false
+bench = false

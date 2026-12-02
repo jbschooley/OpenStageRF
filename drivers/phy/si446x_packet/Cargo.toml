@@ -1,0 +1,21 @@
+[package]
+name        = "osrf-phy-si446x-packet"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Phy adapter for the Si4463 driver in packet mode: fixed-length packets through the packet handler, presented through osrf-phy-api. The fallback path (plan A6); the direct-mode stream adapter is A5."
+
+[features]
+defmt = ["osrf-radio-si446x/defmt"]
+
+[dependencies]
+osrf-phy-api       = { workspace = true }
+osrf-radio-si446x  = { workspace = true }
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+
+[lib]
+test    = false
+doctest = false
+bench   = false

@@ -1,0 +1,24 @@
+[package]
+name = "osrf-panel"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+osrf-mix-layout = { workspace = true, optional = true }
+embedded-hal-async = { workspace = true }
+embedded-graphics = { version = "0.8", optional = true }
+sha2 = { version = "0.10", default-features = false, optional = true }
+heapless = { workspace = true, optional = true }
+osrf-mix-label = { workspace = true, optional = true }
+
+[features]
+cold-ocram = []
+graphics = ["rack-ui", "dep:embedded-graphics", "dep:osrf-mix-layout"]
+update = ["dep:sha2"]
+show-lock = []
+rack-ui = ["dep:heapless", "dep:osrf-mix-label", "dep:osrf-mix-layout"]
+
+[lib]
+doctest = false

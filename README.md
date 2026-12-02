@@ -2,6 +2,8 @@
 
 Open-source firmware platform for low-latency wireless MIDI over sub-GHz radio. Designed for live performance reliability — built around a packet-radio link with sequence numbers, duplicate suppression for critical events, and a watchdog all-notes-off on link loss.
 
+**Wireless audio:** this repository also holds **OpenStageRF IEM**, development firmware for a wireless in-ear monitor system (rack transmitter, receive-only bodypacks). See [IEM.md](IEM.md).
+
 ## What works today
 
 - **Boards:** Heltec T114 v2.1 (nRF52840 + SX1262, built-in 240×135 TFT) as the transmitter and the receiver. The DX-LR30 (STM32F103 + SX1262) is a supported board crate, exercised by the host tests; it is not the main path (see the platform note below).
@@ -280,6 +282,15 @@ OpenStageRF is **dual-licensed**:
 
 - **AGPLv3** for individual, hobbyist, performer, and open-source use — see [LICENSE](LICENSE)
 - **Commercial license** for shipping closed-source hardware or software products — see [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)
+
+### Third-party materials not under these licenses
+
+The Si446x ROM patch (`drivers/radio/si446x/src/tables/patch_c2.rs`) and
+the Silicon Labs WDS files under `drivers/radio/si446x/tables/wds/` are
+Silicon Labs materials provided under the Silicon Labs Master Software License
+Agreement and redistributed solely for use with Silicon Labs devices. They are
+excluded from both the AGPLv3 and the commercial license; see
+[`drivers/radio/si446x/tables/wds/LICENSE-NOTICE.md`](drivers/radio/si446x/tables/wds/LICENSE-NOTICE.md).
 
 ### Free path (AGPLv3)
 

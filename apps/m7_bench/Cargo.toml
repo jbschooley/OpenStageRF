@@ -1,0 +1,20 @@
+[package]
+name        = "osrf-app-m7-bench"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Rack capacity on one Cortex-M7: every encoder's cycles per group and per block over a long programme that makes the stereo codec switch domains, and a carrier's link work (TxPump's streamed step: framing, ChaCha20 keystream, Poly1305 tag, BCH) on the real transmit path, mean and worst. Host tests compute the same checksums the board prints."
+
+[dependencies]
+osrf-codec         = { workspace = true }
+osrf-audio         = { workspace = true }
+osrf-audio-runtime = { workspace = true }
+osrf-link-mode     = { workspace = true }
+osrf-crypto        = { workspace = true }
+osrf-phy-api       = { workspace = true }
+osrf-stream        = { workspace = true }
+
+[lib]
+doctest = false
+bench   = false

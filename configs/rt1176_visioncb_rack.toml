@@ -1,0 +1,29 @@
+# i.MX RT1176 rack on SoMLabs' VisionCB-RT1176-STD v1.2 carrier with a VisionSOM-RT1176, from the
+# expansion headers (profiles/rt1176_rack_app; wiring with J801/J802 pin numbers:
+# docs/hardware_guides/visioncb_rack_wiring.md): a HiFiBerry Studio ADC XLR (TI PCM1863, I2C 0x4A on
+# LPI2C1) as the stereo input, the RT1176 its I2S master on FlexIO2 (BCK 3.077 MHz, no MCLK), and
+# one Si4463 in direct mode (LPSPI2, its bit port on FlexIO2), the M7 at 798 MHz.  The radio side
+# is the Teensy studio-ADC rack's (configs/teensy41_rack_si4463_studioadc.toml): the same carrier,
+# frequency, power and link modes.  Built and streamed on the board, 2026-10-22 (see the wiring guide for acceptance limits).
+# Pair with pico2_pack_si4463 (mix A) / pico2_pack_si4463_mix1 (mix B).
+app   = "rt1176_rack"
+board = "rt1176"
+role  = "iem_tx"
+name  = "Rack 4463 studio (RT1176 headers)"
+phy   = "si446x_stream"
+pinmap = "visioncb"
+log    = "usb"
+link_modes    = ["standard", "clear", "direct", "low_latency", "range", "high_quality", "max_quality"]   # as the Teensy studio-ADC rack, with its HQ config's High/Max quality (the `hq` feature, on by default here)
+frequency_khz = 472250   # the fresh rack's default: G1 channel 1 of its channel plan (channel_plans/visioncb_bench/us_part15/si4463_dual_gapless.toml; Jacob, 2026-10-24), clear of BCK's 154th harmonic (473.050 MHz: BCK is 3.07175 MHz from SYS_PLL2 PFD3) and the pack's (473.088); a stored frequency (radio/00/frequency) overrides it
+tx_power_level = 117     # full power (+17 dBm by the linear map), as the Teensy studio-ADC rack
+stream_crypto = "chacha20poly1305"
+# the ADC's clock (FlexIO2 from SYS_PLL3) is not the radio's and cannot be steered to it: the rate
+# matcher follows the air (the build refuses rate_match = false with this input)
+rate_match    = true
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+labels = ["Mix A", "Mix B"]
+input  = "pcm1863"

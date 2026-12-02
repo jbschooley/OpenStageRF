@@ -1,0 +1,28 @@
+# Teensy 4.1 rack on the Si4463 in direct mode with a HiFiBerry Studio ADC XLR (TI PCM1863, I2C
+# 0x4A) as the stereo input: XLR / 1/4" combo jacks, balanced by default, on both mixes over the dual
+# 470 MHz carrier.  The board has no clock of its own: the rack is its I2S master (implied by this
+# input, as OSRF_RACK_I2S_MASTER=1), its audio clock steered to the radio, and the ADC's PLL locks
+# to BCLK.  Wired from the Pi header: 12 BCLK -> 21, 35 LRCLK -> 20, 38 data -> 8, 3 SDA -> 18,
+# 5 SCL -> 19, 2/4 5 V -> VIN, 1 3.3 V -> 3.3V, GND -> GND; 23 (MCLK) unconnected.  Build knobs
+# (input, gain, LED, filter, status): profiles/teensy41_audio_app/src/studio_adc.rs.
+# Pair with pico2_pack_si4463 (mix A) / pico2_pack_si4463_mix1 (mix B).
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_tx"
+name  = "Rack 4463 studio"
+phy   = "si446x_stream"
+link_modes    = ["standard", "clear", "direct", "low_latency", "range"]   # standard (16-tap tree, BCH) first: the product default; direct (zero codec delay, fixed-point fullband) still selectable
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+tx_power_level = 117     # full power (+17 dBm by the linear map, the 50 mW legal ceiling).  2026-10-02: the same house
+                         # walk lost 3.35 s of audio at 16 and 0.25 s at 117 (RSSI ~9-11 dB higher along the route), and
+                         # with the bigger antennas the pack runs clean at ~1 m: the stray misses in the 30-min A/B soak
+                         # came at both levels (17 at 117, 13 at 16), so they are not power.  (2026-09-30, smaller
+                         # antennas: 117 overloaded the pack at 1 m, 9 loss seconds a minute vs 1 at 16.)
+stream_crypto = "chacha20poly1305"   # the stream's keystream + tag construction: chacha20poly1305 (default) | aes128 | sha256 (the Pico pack's hash block)
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+labels = ["Mix A", "Mix B"]
+input  = "pcm1863"

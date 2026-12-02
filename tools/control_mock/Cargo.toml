@@ -1,0 +1,21 @@
+[package]
+name        = "osrf-control-mock"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Host mock of the rack's control API: HTTP + WebSocket + OSC over std::net, simulated modules, radios, packs and moving meters, serving web/control (docs/control/README.md)."
+
+[[bin]]
+name = "control-mock"
+path = "src/main.rs"
+
+# the rack's own server (osrf_control::rack_server) on host TCP, for abuse.py
+[[bin]]
+name = "rack-net-mock"
+path = "src/rack_net.rs"
+
+[dependencies]
+osrf-control = { workspace = true }
+heapless     = { workspace = true }
+osrf-web-ui  = { workspace = true }

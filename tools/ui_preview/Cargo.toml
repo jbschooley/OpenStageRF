@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-ui-preview"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Renders the unit UI screens with made-up status into PNGs, so a layout can be checked without a panel."
+
+[dependencies]
+osrf-ui                    = { workspace = true }
+osrf-driver-display-st7789 = { workspace = true }
+osrf-link-mode             = { workspace = true }
+osrf-driver-input-joystick5way = { workspace = true }
+heapless                   = { workspace = true }
+png                        = "0.17"
+
+[[bin]]
+name = "ui-preview"
+path = "src/main.rs"

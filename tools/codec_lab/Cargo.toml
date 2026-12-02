@@ -1,0 +1,21 @@
+[package]
+name        = "osrf-codec-lab"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Host tool: run WAV files through the wireless-audio codecs, write aligned outputs for listening tests, simulate group loss, and report bit rate, delay and SNR."
+
+[[bin]]
+name = "codec-lab"
+path = "src/main.rs"
+
+[dependencies]
+osrf-codec     = { workspace = true, features = ["hq"] }
+osrf-link-mode = { workspace = true }
+osrf-audio     = { workspace = true, features = ["pcm", "one-codeword", "air-2m", "hq"] }
+osrf-fec       = { workspace = true }
+osrf-phy-api   = { workspace = true, features = ["sim"] }
+osrf-stream    = { workspace = true, features = ["pcm"] }
+hound      = "3.5"
+clap       = { version = "4", features = ["derive"] }

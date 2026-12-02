@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-driver-audio-tlv320dac3100"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "TLV320DAC3100 codec control over I2C (the Adafruit #6309 board): reset and power-up per the datasheet, clocking straight from MCLK as an I2S slave, headphone routing through the analog volume, volumes. Audio data goes over I2S, which the port owns."
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+embedded-hal-async = { workspace = true }
+defmt              = { workspace = true, optional = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

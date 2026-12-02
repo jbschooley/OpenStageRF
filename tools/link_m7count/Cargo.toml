@@ -1,0 +1,43 @@
+[package]
+name        = "osrf-link-m7count"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The BCH link modes' block paths (per-mix codewords and the one-codeword lab variants) built for the M7 (thumbv7em) or M33 (thumbv8m.main) and run in an emulator to count their instructions per block (linkcount.py)"
+
+# not a workspace member: its own target, linker script and profile
+[workspace]
+
+[dependencies]
+osrf-audio     = { path = "../../core/audio", features = ["one-codeword", "air-2m", "hq"] }
+osrf-link-mode = { path = "../../core/link_mode", features = ["lab"] }
+osrf-codec     = { path = "../../core/codec" }
+osrf-crypto    = { path = "../../crypto" }
+
+[[bin]]
+name  = "linkcount"
+path  = "src/main.rs"
+test  = false
+bench = false
+
+# the workspace's release profile and its per-crate overrides (Cargo.toml at the root)
+[profile.release]
+opt-level        = "s"
+lto              = "fat"
+codegen-units    = 1
+debug            = true
+overflow-checks  = true
+panic            = "abort"
+[profile.release.package.osrf-codec]
+opt-level        = 3
+overflow-checks  = false
+[profile.release.package.osrf-audio]
+opt-level        = 3
+overflow-checks  = false
+[profile.release.package.osrf-fec]
+opt-level        = 3
+overflow-checks  = false
+[profile.release.package.osrf-crypto]
+opt-level        = 3
+overflow-checks  = false

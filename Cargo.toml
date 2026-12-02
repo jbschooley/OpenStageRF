@@ -1,6 +1,14 @@
 [workspace]
 members = [
+    "core/panel",
+    "boards/pico_panel",
+    "profiles/pico_panel",
+    "profiles/pico_panel_loader",
     "apps/blink",
+    "apps/stream_bench",
+    "apps/codec_bench",
+    "apps/m7_bench",
+    "apps/audio_link",
     "apps/link_bench",
     "apps/midi_bench",
     "apps/midi_node",
@@ -9,16 +17,41 @@ members = [
     "apps/ui_runtime",
     "boards/dx_lr30",
     "boards/t114",
+    "boards/teensy41",
+    "boards/pico2",
+    "boards/rt1176",
     "core/link",
     "core/phy_api",
+    "core/stream",
     "core/link_runtime",
     "core/panic_log",
     "core/ui",
+    "core/codec",
+    "core/link_mode",
+    "core/mix_label",
+    "core/mix_layout",
+    "core/clock_plan",
+    "core/fec",
+    "core/audio",
+    "core/persist",
+    "core/control",
+    "core/web_ui",
+    "core/chanplan",
+    "core/chanplan_tables",
+    "core/fw_package",
+    "runtime/audio",
+    "drivers/audio/pcm186x",
+    "drivers/audio/sgtl5000",
+    "drivers/audio/tlv320dac3100",
+    "drivers/audio/nau88c22",
     "crypto",
     "drivers/display/st7789",
     "drivers/input/joystick5way",
     "drivers/midi/din",
     "drivers/radio/sx126x",
+    "drivers/radio/si446x",
+    "drivers/phy/si446x_packet",
+    "drivers/phy/si446x_stream",
     "drivers/phy/sx126x",
     "ports/embassy_stm32",
     "profiles/dx_lr30_blink",
@@ -31,6 +64,26 @@ members = [
     "profiles/dx_lr30_tx_basic",
     "profiles/dx_lr30_ui_demo",
     "profiles/t114_blink",
+    "profiles/pico2_blink",
+    "profiles/pico2_si4463_partinfo",
+    "profiles/pico2_si4463_sweep_rx",
+    "profiles/pico2_si4463_pn9_rx",
+    "profiles/teensy41_audio_app",
+    "profiles/rt1176_audio_app",
+    "profiles/rt1176_rack_app",
+    "profiles/rt1176_first_stage",
+    "profiles/rt1176_audio_app/ipc",
+    "profiles/rt1176_audio_app/m4",
+    "profiles/rt1176_rack_m4",
+    "profiles/pico2_cw",
+    "profiles/pico2_net_spike",
+    "profiles/pico2_audio_app",
+    "profiles/pico2_radio_tx",
+    "profiles/pico2_radio_rx",
+    "profiles/pico2_i2s_loop",
+    "profiles/pico2_stream_loop",
+    "profiles/pico2_pack_ui",
+    "profiles/pico2_codec_bench",
     "profiles/t114_link_rx",
     "profiles/t114_link_rx_diversity",
     "profiles/t114_link_tx",
@@ -48,6 +101,12 @@ members = [
     "profiles/t114_ui_app",
     "profiles/t114_ui_demo",
     "protocols/midi_packet_v1",
+    "tools/codec_lab",
+    "tools/rt1176_ramflasher",
+    "tools/ui_preview",
+    "tools/panel_preview",
+    "tools/control_mock",
+    "tools/chanplan",
     "xtask",
 ]
 # default-members excludes nRF crates (thumbv7em-none-eabihf) and xtask (host
@@ -62,14 +121,31 @@ default-members = [
     "boards/dx_lr30",
     "core/link",
     "core/phy_api",
+    "core/stream",
     "core/link_runtime",
     "core/panic_log",
     "core/ui",
+    "core/codec",
+    "core/link_mode",
+    "core/clock_plan",
+    "core/fec",
+    "core/audio",
+    "core/persist",
+    "core/chanplan",
+    "core/chanplan_tables",
+    "runtime/audio",
+    "drivers/audio/pcm186x",
+    "drivers/audio/sgtl5000",
+    "drivers/audio/tlv320dac3100",
+    "drivers/audio/nau88c22",
     "crypto",
     "drivers/display/st7789",
     "drivers/input/joystick5way",
     "drivers/midi/din",
     "drivers/radio/sx126x",
+    "drivers/radio/si446x",
+    "drivers/phy/si446x_packet",
+    "drivers/phy/si446x_stream",
     "drivers/phy/sx126x",
     "ports/embassy_stm32",
     "profiles/dx_lr30_blink",
@@ -87,6 +163,13 @@ resolver = "2"
 
 [workspace.dependencies]
 osrf-app-blink                    = { path = "apps/blink" }
+osrf-app-audio-link               = { path = "apps/audio_link" }
+osrf-app-stream-bench             = { path = "apps/stream_bench" }
+osrf-app-codec-bench              = { path = "apps/codec_bench" }
+osrf-app-m7-bench                 = { path = "apps/m7_bench" }
+osrf-profile-pico2-codec-bench    = { path = "profiles/pico2_codec_bench" }
+osrf-profile-pico2-stream-loop    = { path = "profiles/pico2_stream_loop" }
+osrf-profile-pico2-pack-ui        = { path = "profiles/pico2_pack_ui" }
 osrf-app-link-bench               = { path = "apps/link_bench" }
 osrf-app-midi-bench               = { path = "apps/midi_bench" }
 osrf-app-midi-node                = { path = "apps/midi_node" }
@@ -94,16 +177,40 @@ osrf-app-radio-bench              = { path = "apps/radio_bench" }
 osrf-app-ui-bench                 = { path = "apps/ui_bench" }
 osrf-app-ui-runtime               = { path = "apps/ui_runtime" }
 osrf-crypto                       = { path = "crypto" }
+osrf-codec                        = { path = "core/codec" }
+osrf-mix-label                    = { path = "core/mix_label" }
+osrf-link-mode                    = { path = "core/link_mode" }
+osrf-clock-plan                   = { path = "core/clock_plan" }
+osrf-phy-api                      = { path = "core/phy_api" }
+osrf-stream                       = { path = "core/stream" }
+osrf-fec                          = { path = "core/fec" }
+osrf-mix-layout                   = { path = "core/mix_layout" }
+osrf-audio                        = { path = "core/audio" }
+osrf-persist                      = { path = "core/persist" }
+osrf-fw-package                   = { path = "core/fw_package" }
+osrf-control                      = { path = "core/control" }
+osrf-web-ui                       = { path = "core/web_ui" }
+osrf-chanplan                     = { path = "core/chanplan" }
+osrf-chanplan-tables              = { path = "core/chanplan_tables" }
+osrf-audio-runtime                = { path = "runtime/audio" }
+osrf-driver-audio-pcm186x         = { path = "drivers/audio/pcm186x" }
+osrf-driver-audio-sgtl5000        = { path = "drivers/audio/sgtl5000" }
+osrf-driver-audio-tlv320dac3100   = { path = "drivers/audio/tlv320dac3100" }
+osrf-driver-audio-nau88c22        = { path = "drivers/audio/nau88c22" }
 osrf-link-runtime                 = { path = "core/link_runtime" }
 osrf-panic-log                    = { path = "core/panic_log" }
 osrf-ui                           = { path = "core/ui" }
 osrf-board-dx-lr30                = { path = "boards/dx_lr30" }
 osrf-board-t114                   = { path = "boards/t114" }
+osrf-board-pico2                  = { path = "boards/pico2" }
+osrf-board-rt1176                 = { path = "boards/rt1176" }
 osrf-driver-display-st7789        = { path = "drivers/display/st7789" }
 osrf-driver-input-joystick5way    = { path = "drivers/input/joystick5way" }
 osrf-midi-din                     = { path = "drivers/midi/din" }
 osrf-radio-sx126x                 = { path = "drivers/radio/sx126x" }
-osrf-phy-api                      = { path = "core/phy_api" }
+osrf-radio-si446x                 = { path = "drivers/radio/si446x" }
+osrf-phy-si446x-packet            = { path = "drivers/phy/si446x_packet" }
+osrf-phy-si446x-stream            = { path = "drivers/phy/si446x_stream" }
 osrf-phy-sx126x                   = { path = "drivers/phy/sx126x" }
 osrf-profile-dx-lr30-blink        = { path = "profiles/dx_lr30_blink" }
 osrf-profile-dx-lr30-midi-tx      = { path = "profiles/dx_lr30_midi_tx" }
@@ -115,6 +222,10 @@ osrf-profile-dx-lr30-rx-basic     = { path = "profiles/dx_lr30_rx_basic" }
 osrf-profile-dx-lr30-rx-diversity = { path = "profiles/dx_lr30_rx_diversity" }
 osrf-profile-dx-lr30-ui-demo      = { path = "profiles/dx_lr30_ui_demo" }
 osrf-profile-t114-blink           = { path = "profiles/t114_blink" }
+osrf-profile-pico2-blink          = { path = "profiles/pico2_blink" }
+osrf-profile-pico2-cw             = { path = "profiles/pico2_cw" }
+osrf-profile-pico2-audio-app      = { path = "profiles/pico2_audio_app" }
+osrf-profile-pico2-i2s-loop       = { path = "profiles/pico2_i2s_loop" }
 osrf-profile-t114-link-tx         = { path = "profiles/t114_link_tx" }
 osrf-profile-t114-link-rx         = { path = "profiles/t114_link_rx" }
 osrf-profile-t114-link-rx-diversity = { path = "profiles/t114_link_rx_diversity" }
@@ -148,6 +259,15 @@ aes                               = { version = "0.8", default-features = false 
 ccm                               = { version = "0.5", default-features = false }
 chacha20poly1305                  = { version = "0.10", default-features = false }
 sha2                              = { version = "0.10", default-features = false }
+# Ed25519 for signed firmware packages (core/fw_package): ed25519-compact 2.6.0 from the cargo
+# cache, vendored with one addition, `SteppedVerify` (the verification in pieces of bounded work,
+# for the rack's cooperative executor; vendor/ed25519-compact/src/edwards25519.rs, end of file).
+# No default features: no std, no random, no PEM, no X25519, so no dependencies.
+ed25519-compact                   = { path = "vendor/ed25519-compact", default-features = false, features = ["opt_size"] }
+# the audio stream's ChaCha20-Poly1305 kind uses the raw cipher and MAC (the AEAD above
+# costs 77 us a block on the RP2350; the stream's own construction is ~5x cheaper)
+chacha20                          = { version = "0.9", default-features = false }
+poly1305                          = { version = "0.8", default-features = false }
 
 # nRF SoftDevice (BLE stack).  Pinned to git master because crates.io
 # 0.1.x still depends on the legacy `nrf52840-pac` and link-collides
@@ -173,3 +293,58 @@ lto              = "fat"
 codegen-units    = 1
 debug            = true
 overflow-checks  = true
+# The codec is the one hot loop in the product: speed over size, and no
+# overflow checks in its inner loops (its arithmetic is bounded by design and
+# tested; a check after every add in a 26-tap loop costs more than the tap).
+# Measured on the Pico 2 2026-09-13, see hardware/estimates.md (git show c3cd433:hardware/estimates.md;
+# hardware moved to the OpenStageRF-Hardware repo).
+[profile.dev.package.osrf-codec]
+opt-level        = 3
+overflow-checks  = false
+
+[profile.dev.package.osrf-app-codec-bench]
+opt-level        = 3
+overflow-checks  = false
+
+[profile.dev.package.osrf-app-m7-bench]
+opt-level        = 3
+overflow-checks  = false
+
+# The A/B first stage hashes the slot it boots (~0.8 MB of SHA-256) on every boot: speed over
+# size there.  Build it with sha2 at opt-level 3 as well, on the command line only (a workspace
+# setting would grow the rack's M4 past its OCRAM):
+#   cargo build --release --target thumbv7em-none-eabihf -p osrf-rt1176-first-stage \
+#     --config 'profile.release.package.sha2.opt-level=3'
+# (25,624 B image; 47 ms for a 797 KB slot at the ROM's 396 MHz, measured 2026-10-27)
+[profile.release.package.osrf-rt1176-first-stage]
+opt-level        = 3
+overflow-checks  = false
+
+[profile.release.package.osrf-codec]
+opt-level        = 3
+overflow-checks  = false
+# The block packer (bit gathers, parity, BCH, tag) runs once per block on the
+# rack for every mix and on the pack for its own: the Teensy 4.1 two-mix rack
+# measured 156 us of it per 333 us block at opt-level "s" (2026-09-25).
+[profile.release.package.osrf-audio]
+opt-level        = 3
+overflow-checks  = false
+[profile.release.package.osrf-fec]
+opt-level        = 3
+overflow-checks  = false
+[profile.release.package.osrf-crypto]
+opt-level        = 3
+overflow-checks  = false
+# The channel-plan search (core/chanplan) is the hot loop of its tests and of the host tool
+# that generates the tables, so it is optimised in dev builds too.
+[profile.dev.package.osrf-chanplan]
+opt-level        = 3
+[profile.release.package.osrf-chanplan]
+opt-level        = 3
+
+[patch.crates-io]
+# imxrt-log 0.2.0 plus HOST_DATA_RATE (the CDC baud the host set), so the Teensy pack reboots into
+# its bootloader when the host opens its port at 134 baud (tools/teensy_reboot.py), and
+# set_host_rx / send_raw (bytes from the host to the firmware, one raw reply packet back), for the
+# RT1176 image updater (tools/rt1176_update.py).
+imxrt-log = { path = "vendor/imxrt-log" }

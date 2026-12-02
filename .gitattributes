@@ -1,0 +1,3 @@
+# Raster font coverage and advance tables are binary source assets.
+core/panel/src/font_data/*.bin binary
+core/panel/src/font_data/*.adv binary

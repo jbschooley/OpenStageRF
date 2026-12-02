@@ -1,0 +1,19 @@
+# Pico 2 diversity pack: two Si4463s in direct mode on the shared SPI1
+# bus, the 2.0" display and the joystick (pin table in
+# boards/pico2/src/display.rs), mix 0 of the dual carrier.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_rx"
+name  = "Pack div"
+phy   = "si446x_stream"
+diversity     = true
+ui            = "pack"
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # "dual" retired 2026-10-16 (it sent control blocks in place of audio blocks)
+mixes  = ["stereo", "stereo"]
+mix    = 0
+listen = "stereo"

@@ -1,0 +1,23 @@
+[package]
+name = "osrf-board-pico-panel"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[features]
+rp2040 = ["embassy-rp/rp2040"]
+rp2350 = ["embassy-rp/rp235xa"]
+
+[dependencies]
+osrf-panel = { path = "../../core/panel", features = ["update"] }
+embassy-rp = { version = "0.9", features = ["time-driver", "critical-section-impl"] }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
+cortex-m = { version = "0.7", features = ["inline-asm"] }
+embassy-time = "0.5"
+embedded-hal-bus = { workspace = true }
+osrf-driver-display-st7789 = { path = "../../drivers/display/st7789" }
+
+[lib]
+test = false
+doctest = false

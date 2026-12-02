@@ -1,0 +1,20 @@
+[package]
+name        = "osrf-rt1176-ipc"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 dual core: the shared OCRAM block both images agree on (the M4's status and requests, the M7's commands, the M7's log byte ring the M4 drains to USB) and the memory map around it (DUAL_CORE_PLAN DC4)."
+
+[lib]
+# host tests of the hand-over supervisor (`supervise`): cargo test -p osrf-rt1176-ipc --target aarch64-apple-darwin
+doctest = false
+bench   = false
+
+[dev-dependencies]
+osrf-app-audio-link={path="../../../apps/audio_link"}
+osrf-mix-layout={path="../../../core/mix_layout"}
+osrf-link-mode={path="../../../core/link_mode"}
+osrf-panel={path="../../../core/panel",features=["rack-ui"]}
+osrf-control={path="../../../core/control"}
+heapless={workspace=true}

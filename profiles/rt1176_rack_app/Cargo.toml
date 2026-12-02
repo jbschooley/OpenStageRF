@@ -1,0 +1,121 @@
+[package]
+name        = "osrf-profile-rt1176-rack-app"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 (VisionSOM on SoMLabs' VisionCB carrier) audio RACK from the expansion headers: a HiFiBerry Studio ADC (PCM1863) as the input, the RT1176 its I2S master on FlexIO2 with eDMA, and one Si4463 in direct mode clocked into a FlexIO2 bit port; the rack encoder on the M7 at 798 MHz. Configured by a TOML profile (configs/rt1176_*_rack.toml, app = rt1176_rack). Builds; not yet run on hardware."
+
+[package.metadata.osrf]
+board = "rt1176"
+
+[dependencies]
+osrf-board-rt1176      = { workspace = true }
+imxrt-rt               = { version = "0.1.4", features = ["device"] }
+imxrt-ral              = { version = "0.6", features = ["imxrt1176_cm7", "rt"] }
+imxrt-hal              = { version = "0.6", features = ["imxrt1170"] }
+imxrt-iomuxc           = { version = "0.3", features = ["imxrt1170"] }
+# `usbd` is the Teensy's backend, measured working on this board by the bring-up app
+imxrt-log              = { version = "0.2", default-features = false, features = ["defmt", "usbd"] }
+imxrt-usbd             = "0.4"
+imxrt-boot-gen         = "0.4"
+
+osrf-app-audio-link       = { workspace = true, features = ["shaped-encoder"] }
+osrf-phy-api              = { workspace = true }
+osrf-phy-si446x-stream    = { workspace = true, features = ["defmt"] }
+osrf-radio-si446x         = { workspace = true, features = ["defmt"] }
+osrf-stream               = { workspace = true }
+osrf-link-mode            = { workspace = true }
+osrf-audio                = { workspace = true }
+osrf-codec                = { workspace = true, features = ["arm-dsp"] }
+osrf-audio-runtime        = { workspace = true }
+osrf-rt1176-ipc           = { path = "../rt1176_audio_app/ipc" }
+osrf-ui                   = { workspace = true }
+osrf-mix-layout           = { workspace = true }
+osrf-persist              = { workspace = true }
+# the VisionCB bench rig's channel-plan tables (docs/rf/channel_plan.md §6.3; the M4 uses the same set)
+osrf-chanplan-tables      = { workspace = true, features = ["hw-visioncb-bench"] }
+heapless                  = { workspace = true }
+osrf-panel                = { path = "../../core/panel", features = ["rack-ui"] }
+osrf-crypto               = { workspace = true }
+# the signed firmware package (src/pkg.rs, `fw-update`)
+osrf-fw-package           = { workspace = true }
+sha2                      = { workspace = true }
+osrf-driver-audio-pcm186x = { workspace = true, features = ["defmt"] }
+
+embedded-hal             = { workspace = true }
+embedded-hal-async       = { workspace = true }
+embedded-hal-bus         = { workspace = true }
+embassy-executor         = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt", "defmt"] }
+embassy-time             = { version = "0.5", features = ["tick-hz-1_000_000"] }
+embassy-time-driver      = "0.2"
+embassy-time-queue-utils = "0.3"
+embassy-futures          = "0.1"
+embassy-sync             = "0.8"
+critical-section         = "1"
+cortex-m                 = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }
+# imxrt-rt's `exception` attribute expands to cortex-m-rt's (the fault handlers, src/radio_off.rs)
+cortex-m-rt              = "0.7"
+defmt                    = { workspace = true }
+
+[build-dependencies]
+imxrt-rt       = { version = "0.1.4", features = ["device"] }
+toml           = "0.8"
+osrf-link-mode = { workspace = true }
+osrf-audio     = { workspace = true }
+
+[[bin]]
+name  = "rack_rt1176"
+path  = "src/main.rs"
+test  = false
+bench = false
+
+[features]
+default = ["native-layout", "crypto-text", "hq"]
+native-layout = ["osrf-app-audio-link/native-layout"]
+# The crypto crate's hot functions in .text (ITCM, with all the other code), not in its `.data`
+# sections, which on this image are the DTCM: code run from the DTCM hung the M7 at start-up
+# (2026-10-23, the HQ image).
+crypto-text = ["osrf-crypto/text-code"]
+# The ten-bit High/Max quality codecs, their link plans and menu entries (as the Teensy rack's
+# `hq`; the installed pack decodes them).  build.rs builds the M4 with its `hq` too: the panel's
+# mode catalog needs the same plans, and both cores the same menu indices.
+hq = ["osrf-app-audio-link/hq", "osrf-link-mode/hq-menu"]
+# The M4's Ethernet (ENET_1G + the VisionCB's KSZ9031RN at 100 Mb/s, smoltcp, DHCP, ICMP echo)
+# and its control-API scaffold (docs/control/VISIONCB_HTTP_API.md §7 stage B).  Off by default.
+# build.rs builds the M4 with its `http-api` and embeds the M4's OCRAM code; the M7 prepares
+# the clocks, pads and PHY reset (src/enet_prep.rs) and logs the M4's `net:` status.
+http-api = []
+# The firmware updater's Pico panel job over the M7's USB log port, audio stopped for the job
+# (src/pico_update.rs, the M4's src/pico_update.rs; docs/VISIONCB_FIRMWARE_UPDATER.md).  Off by
+# default until it has run on the bench; without it both images are built as before (only the
+# shared block's layout tag moved).  The M7 checks a staged package itself before it asks for
+# the update's confirmation (osrf-panel's `update`: the .osp header, CRC-32 and SHA-256).
+fw-update = ["osrf-panel/update"]
+# Development benches only, off by default: a staged rack image or panel package that passes its
+# checks is written at once, with no confirmation (the behaviour before 2026-10-26).  Without it a
+# staged update waits, audio running, until someone confirms it on the front panel or through
+# the control API, and is dropped after 5 minutes (src/staged.rs; docs/VISIONCB_FIRMWARE_UPDATER.md
+# FU16).  Never in an image that runs a show: any USB host could then stop the audio.
+unattended-update = []
+# Bench only, off by default: the M4 made to panic or hang on request, to try the M7's restart
+# of it (src/m4_restart.rs).  OSRF_RACK_M4_FAULT=panic|hang at build (default panic) and
+# OSRF_RACK_M4_FAULT_AFTER_S=<s> (default 30): that long after each start reaches its loop, the
+# M7 asks for the fault.  build.rs builds the M4 with its `m4-fault-test`.
+m4-fault-test = []
+# Bench only, off by default: the I2S DMA request dropped for a slot (or several) now and then,
+# to try the capture's resynchronisation (src/i2s_in.rs, main.rs `i2s_miss_task`).
+# OSRF_RACK_I2S_MISS_AFTER_S=<s> (default 30), OSRF_RACK_I2S_MISS_EVERY_S=<s> (default 10),
+# OSRF_RACK_I2S_MISS_SLOTS=<n> (default 1).
+i2s-miss-test = []
+# Bench only, off by default: the rack stops OSRF_RACK_WDOG_TEST_AFTER_S (default 30) seconds
+# after every boot, OSRF_RACK_WDOG_TEST=hang (default: the executor spins, the watchdog resets)
+# or panic, to measure the time back on air after a fault (main.rs `wdog_reset_task`, the boot
+# timeline line).
+wdog-reset-test = []
+# Bench only, off by default: an A/B trial boot of this image never confirms itself (it still
+# resets at its deadline, src/slots.rs), to show the first stage reverting it.
+ab-skip-confirm = []
+# Bench only, off by default: writing a new main into the slot not running resets the chip half
+# way through (src/slots.rs `mid_write`), to show the old slot still boots and plays.
+ab-reset-mid-write = []

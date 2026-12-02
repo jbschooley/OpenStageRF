@@ -1,0 +1,21 @@
+{
+  "name": "chanplan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Channel-plan engine: carrier placement rules, wide-carrier intermodulation and a deterministic compatible-set search (TypeScript port of core/chanplan).",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,18 @@
+[package]
+name        = "osrf-app-stream-bench"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Bench for the direct-mode bitstream: frames a known payload every period through one bit port and checks what a deframer on another port delivers, logging lock, loss and payload errors every second."
+
+[dependencies]
+osrf-stream     = { workspace = true }
+embassy-time    = { version = "0.5", features = ["defmt"] }
+embassy-futures = "0.1"
+defmt           = { workspace = true }
+
+[lib]
+test    = false
+doctest = false
+bench   = false

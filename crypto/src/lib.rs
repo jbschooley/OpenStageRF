@@ -49,6 +49,11 @@
 //! packet" and bump a counter.  Distinguishing why authentication
 //! failed gives an attacker a side channel.
 
+pub mod aes128;
+pub mod chacha20;
+pub mod stream;
+pub use stream::StreamKind;
+
 use chacha20poly1305::aead::generic_array::GenericArray;
 use chacha20poly1305::aead::AeadInPlace;
 use chacha20poly1305::KeyInit;

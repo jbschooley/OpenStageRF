@@ -1,0 +1,61 @@
+[package]
+name="osrf-rt1176-rack-m4"
+version="0.1.0"
+edition="2021"
+publish=false
+[dependencies]
+osrf-rt1176-ipc={path="../rt1176_audio_app/ipc"}
+osrf-app-audio-link={workspace=true}
+osrf-audio={workspace=true}
+osrf-audio-runtime={workspace=true}
+osrf-link-mode={workspace=true}
+osrf-mix-layout={workspace=true}
+osrf-panel={path="../../core/panel",features=["rack-ui"]}
+osrf-ui={workspace=true}
+osrf-phy-si446x-stream={workspace=true}
+osrf-radio-si446x={workspace=true}
+osrf-crypto={workspace=true}
+osrf-driver-audio-pcm186x={workspace=true,features=["defmt"]}
+heapless={workspace=true}
+imxrt-hal={version="0.6",features=["imxrt1170"]}
+imxrt-iomuxc={version="0.3",features=["imxrt1170"]}
+imxrt-ral={version="0.6",features=["imxrt1176_cm4","rt"]}
+cortex-m={version="0.7",features=["inline-asm","critical-section-single-core"]}
+cortex-m-rt={version="0.7",features=["device","set-vtor"]}
+critical-section="1"
+embassy-time={version="0.5",features=["tick-hz-1_000_000"]}
+embassy-time-driver="0.2"
+embassy-sync="0.8"
+embedded-hal={workspace=true}
+embedded-hal-async={workspace=true}
+defmt={workspace=true}
+osrf-control={workspace=true,optional=true}
+# the web UI, gzipped at build time (http-api; placed in OCRAM by src/main.rs and memory.x)
+osrf-web-ui={workspace=true,optional=true}
+# the VisionCB bench rig's tables (docs/rf/channel_plan.md §6.3), the M7's set too: the panel's
+# Group / Ch lists and the API's channel plan
+osrf-chanplan-tables={workspace=true,features=["hw-visioncb-bench"]}
+# the Ethernet stack (feature `http-api`): IPv4, ARP, DHCP client, TCP (the API server), ICMP echo answered by the
+# interface itself, UDP + multicast (IGMP) for the mDNS responder; std/log off
+smoltcp={version="0.13",default-features=false,optional=true,features=["medium-ethernet","proto-ipv4","socket-dhcpv4","socket-tcp","socket-udp","multicast","auto-icmp-echo-reply"]}
+[features]
+default=["native-layout"]
+native-layout=["osrf-app-audio-link/native-layout"]
+# the M7's `hq` (passed by its build.rs): the HQ plans for the panel's mode catalog and the
+# same menu indices
+hq=["osrf-app-audio-link/hq"]
+# The control API's M4 side (docs/control/VISIONCB_HTTP_API.md §7): the applied-state sync
+# scaffold and, stage B, Ethernet (ENET_1G + the KSZ9031RN at 100 Mb/s, smoltcp with DHCP and
+# ICMP echo; src/net).  Passed by the M7's build.rs when the M7 is built with its `http-api`;
+# off by default.
+http-api=["dep:osrf-control","dep:osrf-web-ui","dep:smoltcp"]
+# the M7's `fw-update` (passed by its build.rs): the Pico panel update job (src/pico_update.rs)
+fw-update=["osrf-panel/update"]
+# the M7's `m4-fault-test` (passed by its build.rs): bench only, panic or hang on the M7's
+# request (`osrf_rt1176_ipc::Restart::fault`) to try the M7's restart of this core
+m4-fault-test=[]
+[[bin]]
+name="rack_m4"
+path="src/main.rs"
+test=false
+bench=false

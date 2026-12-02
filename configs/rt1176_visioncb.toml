@@ -1,0 +1,9 @@
+# i.MX RT1176 first audio bring-up on SoMLabs' VisionCB-RT1176-STD v1.2 carrier with a
+# VisionSOM-RT1176 (profiles/rt1176_audio_app/README.md): SAI1 -> the on-board NAU88C22, a 1 kHz
+# tone or mic loopback on the headphone jack J600, defmt over USB1 CDC.  Builds; untested on
+# hardware.
+app    = "rt1176_audio"
+board  = "rt1176"
+name   = "rt1176 visioncb bring-up"
+pinmap = "visioncb"
+log    = "usb"

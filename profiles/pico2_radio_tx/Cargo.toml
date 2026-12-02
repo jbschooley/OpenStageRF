@@ -1,0 +1,32 @@
+[package]
+name        = "osrf-profile-pico2-radio-tx"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Pico 2 Si4463 bench transmitter: one packet per second through the packet-mode Phy adapter."
+
+[package.metadata.osrf]
+board = "pico2"
+
+[dependencies]
+osrf-board-pico2       = { workspace = true, features = ["defmt"] }
+osrf-app-radio-bench   = { workspace = true }
+osrf-phy-api           = { workspace = true }
+osrf-phy-si446x-packet = { workspace = true, features = ["defmt"] }
+osrf-radio-si446x      = { workspace = true, features = ["defmt"] }
+
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-time     = { version = "0.5" }
+
+cortex-m    = { version = "0.7", features = ["inline-asm"] }
+cortex-m-rt = "0.7"
+defmt       = "1.0"
+defmt-rtt   = "1.1"
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+
+[[bin]]
+name  = "radio_tx"
+path  = "src/main.rs"
+test  = false
+bench = false

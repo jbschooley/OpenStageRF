@@ -1,0 +1,31 @@
+[package]
+name        = "osrf-codec-m7count"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "The fixed-point encoder built for the M7 (thumbv7em) and run in an emulator to count its instructions per block (m7count.py)"
+
+# not a workspace member: its own target, linker script and profile
+[workspace]
+
+[dependencies]
+osrf-codec = { path = "../../core/codec", features = ["arm-dsp"] }
+
+[[bin]]
+name  = "m7count"
+path  = "src/main.rs"
+test  = false
+bench = false
+
+# the workspace's release profile and its codec override (Cargo.toml at the root)
+[profile.release]
+opt-level        = "s"
+lto              = "fat"
+codegen-units    = 1
+debug            = true
+overflow-checks  = true
+panic            = "abort"
+[profile.release.package.osrf-codec]
+opt-level        = 3
+overflow-checks  = false

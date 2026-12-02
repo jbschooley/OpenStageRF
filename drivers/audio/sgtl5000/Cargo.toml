@@ -1,0 +1,19 @@
+[package]
+name        = "osrf-driver-audio-sgtl5000"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "SGTL5000 codec control over I2C (the Teensy Audio Shield): power-up sequence per the datasheet, clocking (direct or PLL, master or slave I2S), line-in / headphone routing, volumes. Audio data goes over I2S, which the port owns."
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+embedded-hal-async = { workspace = true }
+defmt              = { workspace = true, optional = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

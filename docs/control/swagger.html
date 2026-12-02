@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The rack control API in Swagger UI: docs/control/openapi.json (generated from core/control,
+     openapi.rs). Open this file from the repo, or the control mock's /docs (which serves the
+     spec at /api/v1/openapi.json); "Try it out" talks to the server picked in the Servers list
+     (a rack's address, or the mock). The rack itself does not carry Swagger UI or the spec. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rack control API</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui.min.css">
+<style>body { margin: 0; background: #fafafa; }</style>
+</head>
+<body>
+<div id="api"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui-bundle.min.js"></script>
+<script>
+  // ?spec=URL picks another spec; served by the mock (/docs) the spec is its own
+  const q = new URLSearchParams(location.search).get('spec');
+  const url = q || (location.pathname.startsWith('/docs') ? '/api/v1/openapi.json' : 'openapi.json');
+  window.ui = SwaggerUIBundle({ url, dom_id: '#api', deepLinking: true, tryItOutEnabled: false });
+</script>
+</body>
+</html>

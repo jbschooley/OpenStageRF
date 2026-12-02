@@ -1,0 +1,19 @@
+# One stereo mix only: the Teensy 4.1 is CPU-bound at 2 mixes (336 us per 333 us block, R20).
+# Teensy 4.1 rack on the Si4463 in direct mode, no audio shield: four generated test tones
+# (440 / 660 Hz on mix A, 1000 / 1500 Hz on mix B), both stereo mixes on the dual 470 MHz
+# carrier.  Pair with pico2_pack_si4463 (mix A) / pico2_pack_si4463_mix1 (mix B).
+# Build: cargo xtask build teensy41_rack_si4463_tone; flash the ELF with teensy_loader_cli.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_tx"
+name  = "Rack 4463 tone 1 mix"
+phy   = "si446x_stream"
+link_modes    = ["standard", "clear", "range", "low_latency", "direct"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # "dual" retired 2026-10-16 (it sent control blocks in place of audio blocks)
+mixes  = ["stereo"]
+labels = ["Mix A"]
+input  = "tone"

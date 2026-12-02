@@ -1,0 +1,20 @@
+# Pico 2 rack on the Si4463 in direct mode WITHOUT an audio shield, on the current carrier
+# (dual_gapless, in-band control: what the packs expect since 2026-10-01): four generated tones
+# as the input (440 / 660 Hz on mix A, 1000 / 1500 Hz on mix B).  The bench transmitter for a
+# pack under test when the Teensy rack is busy, e.g. the Teensy pack's first stream
+# (teensy41_pack_si4463, mix 0).  pico2_rack_si4463_tone was the same on the old "dual" carrier;
+# since that was retired (2026-10-16) it is on this carrier too, with another link-mode order.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_tx"
+name  = "Rack 4463 tone gapless"
+phy   = "si446x_stream"
+link_modes    = ["standard", "clear", "direct", "low_latency", "range"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"
+mixes  = ["stereo", "stereo"]
+labels = ["Mix A", "Mix B"]
+input  = "tone"

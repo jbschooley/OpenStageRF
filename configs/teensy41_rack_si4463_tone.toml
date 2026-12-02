@@ -1,0 +1,24 @@
+# Teensy 4.1 rack on the Si4463 in direct mode, no audio shield: four generated test tones
+# (440 / 660 Hz on mix A, 1000 / 1500 Hz on mix B), both stereo mixes on the dual 470 MHz
+# carrier.  Pair with pico2_pack_si4463 (mix A) / pico2_pack_si4463_mix1 (mix B).
+# Build: cargo xtask build teensy41_rack_si4463_tone; flash the ELF with teensy_loader_cli.
+app   = "teensy41_audio"
+board = "teensy41"
+role  = "iem_tx"
+name  = "Rack 4463 tone"
+phy   = "si446x_stream"
+link_modes    = ["standard", "clear", "direct", "low_latency", "range"]   # standard (16-tap tree, BCH) first: the product default and the pack's
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+tx_power_level = 117     # full power (+17 dBm by the linear map, the 50 mW legal ceiling).  2026-10-02: the same house
+                         # walk lost 3.35 s of audio at 16 and 0.25 s at 117 (RSSI ~9-11 dB higher along the route), and
+                         # with the bigger antennas the pack runs clean at ~1 m: the stray misses in the 30-min A/B soak
+                         # came at both levels (17 at 117, 13 at 16), so they are not power.  (2026-09-30, smaller
+                         # antennas: 117 overloaded the pack at 1 m, 9 loss seconds a minute vs 1 at 16.)
+stream_crypto = "chacha20poly1305"   # the stream's keystream + tag construction: chacha20poly1305 (default) | aes128 | sha256 (the Pico pack's hash block)
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # as on the i2s rack and the bench pack
+mixes  = ["stereo", "stereo"]
+labels = ["Mix A", "Mix B"]
+input  = "tone"

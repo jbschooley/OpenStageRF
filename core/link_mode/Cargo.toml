@@ -1,0 +1,28 @@
+[package]
+name        = "osrf-link-mode"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Shipping link modes for the wireless audio link: named combinations of codec preset and forward error correction, with the on-air budget and latency derived from them."
+
+[features]
+cold-ocram = []
+# Experimental board/menu integration; the application must also enable ten-bit
+# codec support. Does not alter stable profile IDs or the legacy ALL table.
+hq-menu = []
+defmt = ["dep:defmt"]
+# The one-codeword lab variants' profiles (`lab::ALL`, `profiles::LAB_REGISTRY`) in the lookups
+# (`by_name_any`, `profiles::by_id`, `profiles::find`): host tools and tests only, never a board.
+lab = []
+
+[dependencies]
+osrf-mix-label = { workspace = true }
+defmt      = { workspace = true, optional = true }
+osrf-codec = { workspace = true }
+osrf-fec   = { workspace = true }
+
+[lib]
+test    = true
+doctest = false
+bench   = false

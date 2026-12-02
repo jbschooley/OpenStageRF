@@ -1,0 +1,13 @@
+# Lines tools/publish_public.py may export although they match its patterns.
+# One entry per line: <path glob> [:: <text the line must contain>]. No entry = whole file allowed.
+LICENSE
+vendor/*/LICENSE*
+core/panel/src/font_data/OFL.txt
+core/chanplan/vectors/*.json
+tools/publish_public.py
+tools/publish_allow.txt
+AGENTS.md :: Anything patent-related or business-only
+docs/HANDOVER.md :: Patent-related or business-only material goes in `private/` only
+docs/HANDOVER.md :: engineering reason for a choice, never a patent or rule number
+docs/disclosures/*
+tools/test_publish_public.py

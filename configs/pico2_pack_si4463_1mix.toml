@@ -1,0 +1,15 @@
+# Pico 2 pack on the Si4463 in direct mode: mix 0 of the dual carrier.
+app   = "pico2_audio"
+board = "pico2"
+role  = "iem_rx"
+name  = "Pack 4463 1 mix"
+phy   = "si446x_stream"
+link_modes    = ["standard"]
+frequency_khz = 471552   # whole carrier above 470 MHz, between the 3.072 MHz BCLK harmonics 470.016 and 473.088
+keys          = "osrf-keys.toml"
+
+[audio]
+carrier_mode = "dual_gapless"   # "dual" retired 2026-10-16 (it sent control blocks in place of audio blocks)
+mixes  = ["stereo"]
+mix    = 0
+listen = "stereo"

@@ -1,0 +1,51 @@
+[package]
+name        = "osrf-profile-rt1176-audio-app"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "i.MX RT1176 first audio bring-up on SoMLabs' VisionCB-RT1176-STD carrier: audio PLL and SAI1 as the I2S master at 48 kHz, the on-board NAU88C22 over LPI2C5, SAI1 TX/RX by DMA, a test tone or mic-to-headphone loopback, defmt over USB CDC or LPUART2, a heartbeat LED. Configured by a TOML profile (configs/rt1176_*.toml, app = rt1176_audio). Builds; untested on hardware."
+
+[package.metadata.osrf]
+board = "rt1176"
+
+[dependencies]
+osrf-board-rt1176          = { workspace = true }
+osrf-driver-audio-nau88c22 = { workspace = true, features = ["defmt"] }
+osrf-rt1176-ipc            = { path = "ipc" }
+imxrt-rt                   = { version = "0.1.4", features = ["device"] }
+imxrt-ral                  = { version = "0.6", features = ["imxrt1176_cm7", "rt"] }
+imxrt-hal                  = { version = "0.6", features = ["imxrt1170"] }
+imxrt-iomuxc               = { version = "0.3", features = ["imxrt1170"] }
+# `lpuart` pulls imxrt-hal in (the chip feature above); `usbd` is the Teensy's backend
+imxrt-log                  = { version = "0.2", default-features = false, features = ["defmt", "usbd", "lpuart"] }
+imxrt-usbd                 = "0.4"
+imxrt-boot-gen             = "0.4"
+embedded-hal               = { workspace = true }
+embedded-hal-async         = { workspace = true }
+embassy-futures            = "0.1"
+critical-section           = "1"
+cortex-m                   = { version = "0.7", features = ["inline-asm", "critical-section-single-core"] }
+defmt                      = { workspace = true }
+# the capacity bench image only (feature `capacity-bench`, src/bench.rs)
+osrf-app-m7-bench          = { workspace = true, optional = true }
+osrf-codec                 = { workspace = true, optional = true, features = ["arm-dsp", "hq"] }
+osrf-audio                 = { workspace = true, optional = true }
+osrf-link-mode             = { workspace = true, optional = true }
+# imxrt-rt's `exception` attribute expands to cortex-m-rt's (the HardFault reset)
+cortex-m-rt                = "0.7"
+
+[features]
+# The rack's capacity on this M7 (src/bench.rs): codec and link cycles, a rack load against
+# SAI1's clock.  Needs `log = "usb"`.
+capacity-bench = ["dep:osrf-app-m7-bench", "dep:osrf-codec", "dep:osrf-audio", "dep:osrf-link-mode"]
+
+[build-dependencies]
+imxrt-rt = { version = "0.1.4", features = ["device"] }
+toml     = "0.8"
+
+[[bin]]
+name  = "audio_rt1176"
+path  = "src/main.rs"
+test  = false
+bench = false

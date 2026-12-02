@@ -1,0 +1,26 @@
+[package]
+name        = "osrf-persist"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Settings persistence shared by every unit: one sequential-storage key per Settings field in a flash region, load at boot, save on each change.  no_std, no alloc, generic over embedded-storage-async."
+
+[dependencies]
+osrf-ui                = { workspace = true }
+osrf-link-mode         = { workspace = true }
+osrf-chanplan-tables   = { workspace = true }
+sequential-storage     = { workspace = true }
+embedded-storage-async = { workspace = true }
+defmt                  = { workspace = true }
+
+[features]
+# Teensy linker places infrequent journal serialization in cached RAM, outside ITCM.
+cold-ocram = []
+
+[lib]
+# Host tests (`cargo test --target aarch64-apple-darwin -p osrf-persist`) run on a RAM flash with
+# a no-op defmt logger: the channel-pick round trip.
+test    = true
+doctest = false
+bench   = false

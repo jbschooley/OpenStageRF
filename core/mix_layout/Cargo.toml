@@ -1,0 +1,15 @@
+[package]
+name = "osrf-mix-layout"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+heapless = { workspace = true }
+
+[features]
+cold-ocram = []
+
+[lib]
+doctest = false

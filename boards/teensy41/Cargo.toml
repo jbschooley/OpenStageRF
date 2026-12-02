@@ -1,0 +1,157 @@
+[package]
+name        = "osrf-board-teensy41"
+version     = "0.1.0"
+publish     = false
+edition     = "2021"
+license     = "AGPL-3.0-or-later"
+description = "Teensy 4.1 (i.MX RT1062, Cortex-M7 @600MHz) bring-up host for the rack processor prototype: Si4463 module on LPSPI, radio part_info() over blocking SPI + block_on. Target for the product is the i.MX RT1170."
+
+# xtask reads this to pick the rustc target (Teensy 4 = Cortex-M7 = thumbv7em-none-eabihf,
+# the same triple the nRF boards build for; excluded from the workspace default-members).
+[package.metadata.osrf]
+target = "thumbv7em-none-eabihf"
+mcu    = "imxrt1062"
+
+[[bin]]
+name = "radio_partinfo"
+path = "src/main.rs"
+test = false
+bench = false
+doctest = false
+
+# L0 of BRINGUP_PLAN.md: blink pin 13 and stream defmt over USB CDC.  The Teensy
+# has no SWD pads, so this USB logger is the board's replacement for defmt-rtt.
+[[bin]]
+name = "blink_usb_log"
+path = "src/bin/blink_usb_log.rs"
+test = false
+bench = false
+doctest = false
+
+# L3/L7 of BRINGUP_PLAN.md: embassy's thread executor on the M7 with an `embassy-time`
+# driver on GPT1 (1 MHz tick from PERCLK), LED blink + polled USB log + a DWT accuracy check.
+[[bin]]
+name = "embassy_blink"
+path = "src/bin/embassy_blink.rs"
+test = false
+bench = false
+doctest = false
+
+# L3 of BRINGUP_PLAN.md: the direct-mode bit port on FlexIO1, jumpered TX -> RX, LFSR
+# pattern compared bit-exact (no radio).
+[[bin]]
+name = "flexio_loopback"
+path = "src/bin/flexio_loopback.rs"
+test = false
+bench = false
+doctest = false
+
+# L6 of BRINGUP_PLAN.md: ENET + the on-board DP83825I over RMII, MDIO PHY IDs, link
+# status once a second, MAC via imxrt-enet, smoltcp answering ARP/ICMP at 192.168.7.2.
+[[bin]]
+name = "enet_linkdown"
+path = "src/bin/enet_linkdown.rs"
+test = false
+bench = false
+doctest = false
+
+# D39 storage tier 1: the boot NOR (W25Q64JV on FlexSPI1) via RAL-level IP commands --
+# JEDEC ID, a settings journal and an A/B slot table in the upper flash, erase/program/verify.
+[[bin]]
+name = "nor_storage"
+path = "src/bin/nor_storage.rs"
+test = false
+bench = false
+doctest = false
+
+# L1: USB CDC-ACM as the config channel.  Its own composite device (two CDC ports: defmt
+# log + line-oriented commands) because imxrt-log owns USB1 when it is used.
+[[bin]]
+name = "usb_config"
+path = "src/bin/usb_config.rs"
+test = false
+bench = false
+doctest = false
+
+# L1, plan (a): imxrt-log keeps USB1; the same line protocol on LPUART6 (Teensy pins 0 RX1 /
+# 1 TX1, 115200 8N1).  The shipped shape if a host is unhappy with the two-port composite.
+# L4: SAI1 TDM loopback (16 slots x 16 bits @ 48 kHz = D26's 12.288 MHz lane), pin 7 -> pin 8.
+[[bin]]
+name = "sai_loopback"
+path = "src/bin/sai_loopback.rs"
+test = false
+bench = false
+doctest = false
+
+[[bin]]
+name = "uart_config"
+path = "src/bin/uart_config.rs"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+# Teensy 4 BSP: bundles imxrt-hal 0.6, imxrt-ral 0.6, the imxrt-rt runtime (t4link.x),
+# the boot FCB and imxrt-usbd 0.4.  0.6 is the release train imxrt-log 0.2 pairs with.
+teensy4-bsp   = { version = "0.6", features = ["rt"] }
+teensy4-panic = "0.3"
+cortex-m      = "0.7"
+defmt         = { workspace = true }
+defmt-rtt     = "1.0"
+# defmt frames over the USB1 CDC port (imxrt_log::defmt::usbd).  `lpuart` is left
+# off until a UART console is wanted.
+imxrt-log     = { version = "0.2", default-features = false, features = ["defmt", "usbd"] }
+
+embedded-hal       = { workspace = true }
+embedded-hal-async = { workspace = true }
+embedded-hal-bus   = { workspace = true }
+
+# The async runtime (embassy_blink).  Same versions the Pico 2 profiles resolve to in
+# Cargo.lock (executor 0.10.0, time 0.5.1, time-driver 0.2.2, queue-utils 0.3.2); the
+# time driver lives in this crate (BRINGUP_PLAN.md R-Teensy-3) because nothing published
+# targets imxrt-ral.  1 MHz tick = PERCLK on this board (`board::PERCLK_FREQUENCY`).
+embassy-executor         = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-time             = { version = "0.5", features = ["tick-hz-1_000_000"] }
+embassy-time-driver      = "0.2"
+embassy-time-queue-utils = "0.3"
+embassy-futures          = "0.1"
+critical-section         = "1"
+
+# flexio_loopback: the link's on-air bit rate (`DUAL_994K`) is the loopback's target rate.
+osrf-stream        = { workspace = true }
+
+# enet_linkdown (L6).  imxrt-enet 0.1.0 is the ENET MAC driver (imxrt-ral 0.6 + smoltcp
+# 0.13 Device + an MDIO interface); it configures no clocks, pins or PHY, so the binary
+# does those against the RAL.  smoltcp's default features pull in `std`: off.
+imxrt-enet         = "0.1"
+
+# usb_config: the same USB stack imxrt-log is built on (imxrt-usbd 0.4 bus, usb-device 0.3,
+# usbd-serial 0.2), assembled here as a two-port composite; bbqueue 0.5 is imxrt-log's
+# log ring, reused for the hand-rolled defmt logger (defmt-bbq 0.1 needs defmt 0.3).
+imxrt-usbd         = "0.4"
+# `control-buffer-256`: usb-device's control-transfer buffer is 128 bytes by default and the
+# two-CDC configuration descriptor is 141 bytes; without it GET_DESCRIPTOR(CONFIGURATION)
+# overflows and is STALLed (the usb_config rev 1/2 symptom on macOS).
+usb-device         = { version = "0.3", features = ["control-buffer-256"] }
+usbd-serial        = "0.2"
+bbqueue            = "0.5"
+# smoltcp refuses to build with `medium-ethernet` (= `socket`) and no socket kind; icmp is the smallest.
+smoltcp            = { version = "0.13", default-features = false, features = ["medium-ethernet", "proto-ipv4", "socket-icmp"] }
+static_cell        = "2.1"
+
+osrf-radio-si446x  = { workspace = true }
+osrf-phy-si446x-packet = { workspace = true }
+osrf-phy-api       = { workspace = true }
+osrf-app-radio-bench = { workspace = true }
+osrf-app-codec-bench = { workspace = true }
+# the M7 has the ARMv7E-M DSP instructions the RP2350 profiles use: enable the codec's assembly path
+osrf-codec         = { workspace = true, features = ["arm-dsp"] }
+
+# Si4463 packet-mode bench transmitter (the Pico 2's pico2_radio_rx is the receiver): embassy
+# runtime + LPSPI4 radio + Si446xPhy on BENCH_470, one frame per second.
+[[bin]]
+name = "si4463_tx"
+path = "src/bin/si4463_tx.rs"
+test = false
+bench = false
+doctest = false

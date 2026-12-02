@@ -38,13 +38,16 @@
 //!     to the panel via [`St7789::flush`] (async).
 
 pub mod framebuffer;
-pub use framebuffer::{DirtyBox, Framebuffer, FB_H, FB_W};
+pub use framebuffer::{
+    DirtyBox, Framebuffer, Framebuffer320x240, FramebufferN, FB_H, FB_PIXELS, FB_PIXELS_320X240,
+    FB_W,
+};
 
 use embedded_graphics_core::pixelcolor::raw::RawU16;
 use embedded_graphics_core::pixelcolor::Rgb565;
 use embedded_hal::digital::OutputPin;
 use embedded_hal_async::delay::DelayNs;
-use embedded_hal_async::spi::SpiBus;
+use embedded_hal_async::spi::SpiDevice;
 
 /// Visible width of the panel in pixels (landscape).  Re-exported
 /// from [`framebuffer`].
@@ -53,14 +56,58 @@ pub const WIDTH: u16 = FB_W;
 /// from [`framebuffer`].
 pub const HEIGHT: u16 = FB_H;
 
-/// X offset into the ST7789's 240-column controller RAM where the
-/// visible 1.14″ panel's first column lives, with our chosen
-/// MADCTL / rotation.
-const X_OFFSET: u16 = 40;
-/// Y offset into the ST7789's 320-row controller RAM where the
-/// visible 1.14″ panel's first row lives, with our chosen MADCTL /
-/// rotation.
-const Y_OFFSET: u16 = 53;
+/// Widest panel the row buffer in `flush` handles.
+const MAX_WIDTH: usize = 320;
+
+/// Where a panel's visible pixels sit in the ST7789's 240×320
+/// controller RAM, and how it is rotated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    /// Visible width and height as drawn (after rotation).
+    pub width: u16,
+    pub height: u16,
+    /// Offset of the visible window's first column / row in RAM with
+    /// this rotation.
+    pub x_offset: u16,
+    pub y_offset: u16,
+    /// `MADCTL` value: 0x60 = MX + MV (landscape, RGB order).
+    pub madctl: u8,
+}
+
+impl Geometry {
+    /// The Heltec T114's 1.14″ 240×135 panel, landscape.
+    pub const T114_1_14: Geometry = Geometry {
+        width: 240,
+        height: 135,
+        x_offset: 40,
+        y_offset: 53,
+        madctl: 0x60,
+    };
+    /// A full 240×320 panel (the 2.0″ AITRIP / generic modules) in
+    /// landscape: 320 wide, no offsets.
+    pub const LANDSCAPE_320X240: Geometry = Geometry {
+        width: 320,
+        height: 240,
+        x_offset: 0,
+        y_offset: 0,
+        madctl: 0x60,
+    };
+}
+
+/// An `OutputPin` for boards whose panel has no power gate.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoPin;
+impl embedded_hal::digital::ErrorType for NoPin {
+    type Error = core::convert::Infallible;
+}
+impl OutputPin for NoPin {
+    fn set_low(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn set_high(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
 
 // ── ST7789 commands we emit ─────────────────────────────────────
 const CMD_SWRESET: u8 = 0x01;
@@ -98,8 +145,9 @@ const CMD_NVGAMCTRL: u8 = 0xE1;
 
 /// 1.14″ ST7789 colour TFT driver.
 ///
-/// Owns the SPI bus + 4 GPIO outputs:
-///   - `CS` — chip-select.
+/// Owns an SPI device (the chip select belongs to it: an
+/// `embedded_hal_bus::spi::ExclusiveDevice` on a bus of its own, or a
+/// shared-bus device next to the radios) and 3 GPIO outputs:
 ///   - `DC` — data/command select (low for command, high for data).
 ///   - `RST` — hardware reset.
 ///   - `PWR` — VTFT_CTRL panel-power gate, **active LOW** on the
@@ -112,19 +160,18 @@ const CMD_NVGAMCTRL: u8 = 0xE1;
 /// come on after the first clear-to-background to avoid showing
 /// junk pixels; the profile keeps its own `OutputPin` handle to
 /// the backlight GPIO and toggles it independently.
-pub struct St7789<S, CS, DC, RST, PWR, D> {
+pub struct St7789<S, DC, RST, PWR, D> {
     spi: S,
-    cs: CS,
     dc: DC,
     reset: RST,
     vtft: PWR,
     delay: D,
+    geometry: Geometry,
 }
 
-impl<S, CS, DC, RST, PWR, D> St7789<S, CS, DC, RST, PWR, D>
+impl<S, DC, RST, PWR, D> St7789<S, DC, RST, PWR, D>
 where
-    S: SpiBus<u8>,
-    CS: OutputPin,
+    S: SpiDevice<u8>,
     DC: OutputPin,
     RST: OutputPin,
     PWR: OutputPin,
@@ -135,15 +182,19 @@ where
     /// async (uses `DelayNs` for datasheet-mandated delays) while
     /// the constructor stays sync — matters for boards that build
     /// their `Resources` outside an async context.
-    pub fn new(spi: S, cs: CS, dc: DC, reset: RST, vtft: PWR, delay: D) -> Self {
+    pub fn new(spi: S, dc: DC, reset: RST, vtft: PWR, delay: D, geometry: Geometry) -> Self {
+        assert!(geometry.width as usize <= MAX_WIDTH);
         Self {
             spi,
-            cs,
             dc,
             reset,
             vtft,
             delay,
+            geometry,
         }
+    }
+    pub fn geometry(&self) -> Geometry {
+        self.geometry
     }
 
     /// Run the ST7789 power-on sequence: rail warmup → hardware
@@ -196,9 +247,11 @@ where
         self.write_command_data(CMD_COLMOD, &[0x55]).await;
         self.delay.delay_ms(10).await;
 
-        // MADCTL 0x60 = MX + MV, RGB order → landscape, origin at
-        // upper-left of the visible window once X/Y_OFFSET applied.
-        self.write_command_data(CMD_MADCTL, &[0x60]).await;
+        // MADCTL from the geometry (0x60 = MX + MV, RGB order →
+        // landscape, origin at the upper-left of the visible window
+        // once the offsets are applied).
+        self.write_command_data(CMD_MADCTL, &[self.geometry.madctl])
+            .await;
 
         // Adafruit-compatible power/gamma block — see the constant
         // table comment above.
@@ -283,26 +336,27 @@ where
     /// commands, ~50 µs total) and not worth the extra plumbing.
     /// The big-data path — per-row pixel stream — is what matters
     /// and that's where we get the async-yield benefit.
-    pub async fn flush(&mut self, fb: &mut Framebuffer) {
+    pub async fn flush<const N: usize>(&mut self, fb: &mut FramebufferN<N>) {
         let Some(b) = fb.dirty_box() else { return };
         self.set_window(b.x0, b.y0, b.x1, b.y1).await;
         let _ = self.dc.set_high();
-        let _ = self.cs.set_low();
 
         let span = (b.x1 - b.x0 + 1) as usize;
-        let mut row_buf = [0u8; FB_W as usize * 2];
+        let width = fb.width() as usize;
+        let mut row_buf = [0u8; MAX_WIDTH * 2];
         let pixels = fb.pixels();
         for y in b.y0..=b.y1 {
-            let row_start = y as usize * FB_W as usize + b.x0 as usize;
+            let row_start = y as usize * width + b.x0 as usize;
             let row = &pixels[row_start..row_start + span];
             for (i, raw) in row.iter().enumerate() {
                 row_buf[i * 2] = (raw >> 8) as u8;
                 row_buf[i * 2 + 1] = (raw & 0xFF) as u8;
             }
+            // One transaction per row; the ST7789 keeps its write
+            // pointer across chip-select pulses until the next command.
             let _ = self.spi.write(&row_buf[..span * 2]).await;
         }
 
-        let _ = self.cs.set_high();
         fb.clear_dirty();
     }
 
@@ -310,29 +364,25 @@ where
 
     async fn write_command(&mut self, cmd: u8) {
         let _ = self.dc.set_low();
-        let _ = self.cs.set_low();
         let _ = self.spi.write(&[cmd]).await;
-        let _ = self.cs.set_high();
     }
 
     async fn write_command_data(&mut self, cmd: u8, data: &[u8]) {
         let _ = self.dc.set_low();
-        let _ = self.cs.set_low();
         let _ = self.spi.write(&[cmd]).await;
         if !data.is_empty() {
             let _ = self.dc.set_high();
             let _ = self.spi.write(data).await;
         }
-        let _ = self.cs.set_high();
     }
 
     /// Set the active drawing window via CASET / RASET and issue
     /// RAMWR.  Caller continues with the pixel-data stream.
     async fn set_window(&mut self, x0: u16, y0: u16, x1: u16, y1: u16) {
-        let x0 = x0 + X_OFFSET;
-        let x1 = x1 + X_OFFSET;
-        let y0 = y0 + Y_OFFSET;
-        let y1 = y1 + Y_OFFSET;
+        let x0 = x0 + self.geometry.x_offset;
+        let x1 = x1 + self.geometry.x_offset;
+        let y0 = y0 + self.geometry.y_offset;
+        let y1 = y1 + self.geometry.y_offset;
         self.write_command_data(
             CMD_CASET,
             &[

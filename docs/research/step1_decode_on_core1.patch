@@ -1,0 +1,1054 @@
+Step 1 of the latency plan as tried on 2026-09-28: the receiver split into a queue
+(core 0) and a decoder (core 1), the decode job carrying the raw block, the whole decode
+(keystream, FEC, tag, unpacking, codec) on core 1.  Measured on the bench pack: core 1
+275 us per block (55k cycles: the crypto ran ~1.6x slower than on core 0, the MAC 11.3k
+against 6.9k cycles; the codec unchanged at 25k), the audio task still ~260 us of CPU a
+step, 2 540 of 3 000 blocks a second, DAC starving.  Reverted; kept here for the next
+attempt (PLATFORM_PLAN.md R2).  Applies on top of commit 1d2fc0e's parents; see git log.
+
+diff --git a/apps/audio_link/src/lib.rs b/apps/audio_link/src/lib.rs
+index c8b92e8..ad6bed3 100644
+--- a/apps/audio_link/src/lib.rs
++++ b/apps/audio_link/src/lib.rs
+@@ -690,7 +690,7 @@ pub fn encoder_core(codecs: &'static mut [MixCodec; MAX_MIXES], layout: &'static
+ pub struct DecodeSlot {
+     pub seq: u32,
+     pub job: osrf_audio::DecodeJob,
+-    pub out: MixBlock,
++    pub result: osrf_audio::DecodeResult,
+     /// Bench: when the job was submitted and when it was done (timer ticks, us).
+     pub submitted_at: u64,
+     pub done_at: u64,
+@@ -704,8 +704,6 @@ pub static DECODE_COLLECT_LAG_US: AtomicU32 = AtomicU32::new(0);
+ pub struct DecodeRing {
+     submitted: AtomicU32,
+     done: AtomicU32,
+-    /// A codec change for the decoder core: link-mode index + 1, 0 = none.
+-    mode_req: AtomicU32,
+     slots: core::cell::UnsafeCell<[DecodeSlot; RING]>,
+ }
+ 
+@@ -717,15 +715,14 @@ impl DecodeRing {
+     const fn new() -> Self {
+         const SLOT: DecodeSlot = DecodeSlot {
+             seq: 0,
+-            job: osrf_audio::DecodeJob::new(osrf_link_mode::Listen::Stereo),
++            job: osrf_audio::DecodeJob::NONE,
+             submitted_at: 0,
+             done_at: 0,
+-            out: MixBlock::SILENCE,
++            result: osrf_audio::DecodeResult::NONE,
+         };
+         DecodeRing {
+             submitted: AtomicU32::new(0),
+             done: AtomicU32::new(0),
+-            mode_req: AtomicU32::new(0),
+             slots: core::cell::UnsafeCell::new([SLOT; RING]),
+         }
+     }
+@@ -771,12 +768,12 @@ impl DecodeStage for CoreDecoder {
+         // SAFETY: slot n % RING is ours until `submitted` moves past it
+         let slot = unsafe { &mut (*r.slots.get())[n as usize % RING] };
+         slot.seq = seq;
+-        slot.job = *job;
++        slot.job = job.clone();
+         slot.submitted_at = embassy_time::Instant::now().as_micros();
+         r.submitted.store(n.wrapping_add(1), Ordering::Release);
+         sev();
+     }
+-    async fn collect(&mut self, seq: u32) -> MixBlock {
++    async fn collect(&mut self, seq: u32) -> osrf_audio::DecodeResult {
+         let r = &DECODE_RING;
+         let n = self.next;
+         // Normally the job (submitted a step ago) is done.  Otherwise wait for the decoder
+@@ -803,22 +800,16 @@ impl DecodeStage for CoreDecoder {
+             defmt::warn!("decoder core: job {} is seq {}, wanted {}", n, slot.seq, seq);
+         }
+         self.next = n.wrapping_add(1);
+-        slot.out
++        slot.result
+     }
+ }
+ 
+-/// Tell the decoder core to rebuild its codec for `ALL[i]` (the mix's
+-/// width is fixed at start).
+ /// Woken by the decoder core after every job (from core 1: the waker's critical section
+ /// is the multicore one and the thread executor's pender is a SEV, which reaches both cores).
+ static DECODE_DONE_WAKER: embassy_sync::waitqueue::AtomicWaker = embassy_sync::waitqueue::AtomicWaker::new();
+ /// Bench: times the audio task actually had to wait for the decoder core.
+ pub static DECODE_WAITS: AtomicU32 = AtomicU32::new(0);
+ 
+-pub fn decoder_core_set_mode(i: u8) {
+-    DECODE_RING.mode_req.store(i as u32 + 1, Ordering::Release);
+-}
+-
+ /// Bench: DWT cycles spent in the codec on the decoder core, and jobs done (the core must have
+ /// its cycle counter enabled, as `decoder_stage` on the Pico does).
+ pub static DECODER_CORE_CYCLES: AtomicU32 = AtomicU32::new(0);
+@@ -838,16 +829,14 @@ fn dwt_cycles() -> u32 {
+ /// The decoder core's loop, run directly on the second core (no
+ /// executor); `codec` from a static.
+ #[cfg_attr(feature = "ram-code", link_section = ".data.osrf_audio_hot")]
+-pub fn decoder_core(codec: &'static mut MixCodec, width: Width) -> ! {
++pub fn decoder_core(codec: &'static mut MixCodec, plan: BlockPlan, mix: usize, listen: osrf_link_mode::Listen) -> ! {
++    // This core owns the receiver's decoding half: keystream, FEC, tag, unpacking and the
++    // codec for every block, fed the raw blocks (and the key, plan, mix and listen changes)
++    // by the audio task's `CoreDecoder` (2026-09-28: ~40 % of core 0's work moved here).
+     let r = &DECODE_RING;
+     let mut next = 0u32;
++    let mut dec = osrf_audio::RxDecoder::new(plan, osrf_audio::open_key(), mix, listen);
+     loop {
+-        let req = r.mode_req.swap(0, Ordering::AcqRel);
+-        if req != 0 {
+-            if let Some(m) = osrf_link_mode::ALL.get(req as usize - 1) {
+-                *codec = MixCodec::new(m.codec(width));
+-            }
+-        }
+         if r.submitted.load(Ordering::Acquire) == next {
+             wfe();
+             continue;
+@@ -856,9 +845,22 @@ pub fn decoder_core(codec: &'static mut MixCodec, width: Width) -> ! {
+         let slot = unsafe { &mut (*r.slots.get())[next as usize % RING] };
+         let woke = embassy_time::Instant::now().as_micros();
+         DECODE_WAKE_US.fetch_add(woke.wrapping_sub(slot.submitted_at) as u32, Ordering::Relaxed);
+-        slot.out = MixBlock::SILENCE;
+         let c0 = dwt_cycles();
+-        slot.job.replay(codec.decoder(), &mut slot.out);
++        // the codec follows the plan and the mix: the mix's width under the mode
++        match &slot.job {
++            osrf_audio::DecodeJob::Replan { plan, mix } => {
++                let m = (*mix).min(plan.n_mixes - 1);
++                *codec = MixCodec::new(plan.mode.codec(plan.mixes[m].width));
++            }
++            osrf_audio::DecodeJob::SetMix(mix) => {
++                let plan = *dec.plan();
++                let m = (*mix).min(plan.n_mixes - 1);
++                *codec = MixCodec::new(plan.mode.codec(plan.mixes[m].width));
++            }
++            _ => {}
++        }
++        let mut out = MixBlock::SILENCE;
++        slot.result = dec.run(&slot.job, codec.decoder(), &mut out);
+         DECODER_CORE_CYCLES.fetch_add(dwt_cycles().wrapping_sub(c0), Ordering::Relaxed);
+         slot.done_at = embassy_time::Instant::now().as_micros();
+         DECODE_WALL_US.fetch_add(slot.done_at.wrapping_sub(woke) as u32, Ordering::Relaxed);
+@@ -1443,8 +1445,7 @@ async fn pack_audio<K: AudioSink, M: RawMutex, E: DecodeStage>(
+             for p in 1..301u32 {
+                 let n = tx.encode_block(p, &mut encs, &a, &mut block);
+                 rx.offer(p, &block[..n]);
+-                let mut job = osrf_audio::DecodeJob::new(cfg.listen);
+-                if matches!(rx.take(p, &mut job, &mut out), osrf_audio::Outcome::Decoded { .. }) {
++                if matches!(rx.take(p, codec.decoder(), &mut out), osrf_audio::Outcome::Decoded { .. }) {
+                     ok += 1;
+                 }
+             }
+@@ -1549,9 +1550,6 @@ async fn pack_audio<K: AudioSink, M: RawMutex, E: DecodeStage>(
+                             layout = l;
+                             audio.replan(plan);
+                             *codec = MixCodec::new(mode.codec(layout[audio.mix()]));
+-                            if stage.is_some() {
+-                                decoder_core_set_mode(osrf_link_mode::ALL.iter().position(|m| core::ptr::eq(*m, mode)).unwrap_or(0) as u8);
+-                            }
+                             if !stream_phy {
+                                 shared.set_layout(FrameLayout::fit(plan.bytes(), max_frame_len));
+                             }
+@@ -1576,7 +1574,7 @@ async fn pack_audio<K: AudioSink, M: RawMutex, E: DecodeStage>(
+             Either3::Second(()) => {
+                 let burst_t0 = Instant::now();
+                 let a = audio.stats;
+-                let r = audio.receiver().stats;
++                let r = audio.receiver().stats();
+                 let output_peak = audio.take_output_peak();
+                 {
+                     defmt::info!(
+@@ -1672,9 +1670,6 @@ async fn pack_audio<K: AudioSink, M: RawMutex, E: DecodeStage>(
+                     PackCommand::Mix(m) => {
+                         let m = (m as usize).min(audio.plan().n_mixes - 1);
+                         *codec = MixCodec::new(mode.codec(layout[m]));
+-                        if stage.is_some() {
+-                            decoder_core_set_mode(osrf_link_mode::ALL.iter().position(|x| core::ptr::eq(*x, mode)).unwrap_or(0) as u8);
+-                        }
+                         audio.set_mix(m);
+                     }
+                     PackCommand::Listen(l) => audio.set_listen(l),
+diff --git a/core/audio/src/lib.rs b/core/audio/src/lib.rs
+index 97aba3b..d4c9b8a 100644
+--- a/core/audio/src/lib.rs
++++ b/core/audio/src/lib.rs
+@@ -483,62 +483,49 @@ fn probe_add(i: usize, cycles: u32) {
+ /// instead of done: give it to [`Receiver::take`] or [`Receiver::skip`]
+ /// as the decoder, then [`DecodeJob::replay`] it on the real decoder
+ /// (on another core, a period later).  Records the side info, each
+-/// group's bits or a concealment, and the listen mode to apply after.
+-#[derive(Clone, Copy)]
+-pub struct DecodeJob {
+-    pub side_info: Option<u8>,
+-    pub groups: [Option<GroupBits>; GROUPS_PER_BLOCK],
+-    next: usize,
+-    pub listen: Listen,
++//// What a receiver hands another core for one period: the block's bytes
++/// to decode (keystream, FEC, tag, unpack and the codec all run there),
++/// a lost period to conceal, a control period to skip, or a change of key,
++/// plan, mix or listen mode that the decoding side applies in order.
++#[derive(Clone)]
++pub enum DecodeJob {
++    Block { period: u32, len: u8, bytes: [u8; MAX_BLOCK_BYTES] },
++    Lost { period: u32 },
++    Skip { period: u32 },
++    SetKey(StreamKey),
++    SetListen(Listen),
++    SetMix(usize),
++    Replan { plan: BlockPlan, mix: usize },
+ }
+ 
+ impl DecodeJob {
+-    pub const fn new(listen: Listen) -> Self {
+-        DecodeJob {
+-            side_info: None,
+-            groups: [None; GROUPS_PER_BLOCK],
+-            next: 0,
+-            listen,
+-        }
+-    }
+-    /// Run the recorded calls on `decoder` into `out` and apply the listen
+-    /// mode.
+-    #[cfg_attr(feature = "ram-code", link_section = ".data.osrf_audio_hot")]
+-    pub fn replay(&self, decoder: &mut dyn Decoder, out: &mut MixBlock) {
+-        if let Some(info) = self.side_info {
+-            decoder.apply_side_info(info);
+-        }
+-        for g in 0..GROUPS_PER_BLOCK {
+-            match self.groups[g] {
+-                Some(bits) => decoder.decode(bits, &mut out.left[g], &mut out.right[g]),
+-                None => decoder.conceal(&mut out.left[g], &mut out.right[g]),
+-            }
++    pub const NONE: DecodeJob = DecodeJob::Lost { period: 0 };
++    /// The period of a block, lost or skip job.
++    pub fn period(&self) -> Option<u32> {
++        match self {
++            DecodeJob::Block { period, .. } | DecodeJob::Lost { period } | DecodeJob::Skip { period } => Some(*period),
++            _ => None,
+         }
+-        apply_listen(self.listen, out);
+     }
+ }
+ 
+-impl Decoder for DecodeJob {
+-    fn decode(&mut self, bits: GroupBits, left: &mut Group, right: &mut Group) {
+-        if self.next < GROUPS_PER_BLOCK {
+-            self.groups[self.next] = Some(bits);
+-            self.next += 1;
+-        }
+-        *left = [0; GROUP];
+-        *right = [0; GROUP];
+-    }
+-    fn conceal(&mut self, left: &mut Group, right: &mut Group) {
+-        if self.next < GROUPS_PER_BLOCK {
+-            self.groups[self.next] = None;
+-            self.next += 1;
+-        }
+-        *left = [0; GROUP];
+-        *right = [0; GROUP];
+-    }
+-    fn reset(&mut self) {}
+-    fn apply_side_info(&mut self, info: u8) {
+-        self.side_info = Some(info);
+-    }
++/// What comes back for a [`DecodeJob`]: the audio, the outcome, the
++/// decoder's counters advanced by this job, and a foreign descriptor seen.
++#[derive(Clone, Copy)]
++pub struct DecodeResult {
++    pub out: MixBlock,
++    pub outcome: Outcome,
++    pub delta: RxStats,
++    pub observed: Option<u8>,
++}
++
++impl DecodeResult {
++    pub const NONE: DecodeResult = DecodeResult {
++        out: MixBlock::SILENCE,
++        outcome: Outcome::Configured,
++        delta: RxStats::ZERO,
++        observed: None,
++    };
+ }
+ 
+ /// The listen mode's channel mapping on a decoded block.
+@@ -699,6 +686,8 @@ pub enum Outcome {
+     /// Decoded; `corrected` bit errors fixed by the FEC, `concealed`
+     /// groups concealed (detection parity failed on them).
+     Decoded { corrected: u8, concealed: u8 },
++    /// A configuration job ([`DecodeJob::SetKey`] and the like) applied: no audio.
++    Configured,
+     /// No block for this period from any branch: all groups concealed.
+     Lost,
+     /// A block arrived whose descriptor names another mode or layout;
+@@ -731,6 +720,51 @@ pub struct RxStats {
+     pub control: u32,
+ }
+ 
++impl RxStats {
++    pub const ZERO: RxStats = RxStats {
++        blocks: 0,
++        lost: 0,
++        uncorrectable: 0,
++        corrected_bits: 0,
++        concealed_groups: 0,
++        duplicates: 0,
++        stale: 0,
++        mismatched: 0,
++        bad_tag: 0,
++        rearmed: 0,
++        control: 0,
++    };
++    /// Field by field, `self - before` (wrapping).
++    pub fn delta(&self, before: &RxStats) -> RxStats {
++        RxStats {
++            blocks: self.blocks.wrapping_sub(before.blocks),
++            lost: self.lost.wrapping_sub(before.lost),
++            uncorrectable: self.uncorrectable.wrapping_sub(before.uncorrectable),
++            corrected_bits: self.corrected_bits.wrapping_sub(before.corrected_bits),
++            concealed_groups: self.concealed_groups.wrapping_sub(before.concealed_groups),
++            duplicates: self.duplicates.wrapping_sub(before.duplicates),
++            stale: self.stale.wrapping_sub(before.stale),
++            mismatched: self.mismatched.wrapping_sub(before.mismatched),
++            bad_tag: self.bad_tag.wrapping_sub(before.bad_tag),
++            rearmed: self.rearmed.wrapping_sub(before.rearmed),
++            control: self.control.wrapping_sub(before.control),
++        }
++    }
++    pub fn add(&mut self, d: &RxStats) {
++        self.blocks = self.blocks.wrapping_add(d.blocks);
++        self.lost = self.lost.wrapping_add(d.lost);
++        self.uncorrectable = self.uncorrectable.wrapping_add(d.uncorrectable);
++        self.corrected_bits = self.corrected_bits.wrapping_add(d.corrected_bits);
++        self.concealed_groups = self.concealed_groups.wrapping_add(d.concealed_groups);
++        self.duplicates = self.duplicates.wrapping_add(d.duplicates);
++        self.stale = self.stale.wrapping_add(d.stale);
++        self.mismatched = self.mismatched.wrapping_add(d.mismatched);
++        self.bad_tag = self.bad_tag.wrapping_add(d.bad_tag);
++        self.rearmed = self.rearmed.wrapping_add(d.rearmed);
++        self.control = self.control.wrapping_add(d.control);
++    }
++}
++
+ /// Blocks a receiver can hold ahead of playout (224 × 333 µs = 75 ms):
+ /// the jitter buffer for packet PHYs that deliver several blocks per
+ /// frame.  The playout lets its lead grow to twice its depth before it
+@@ -747,15 +781,27 @@ struct Pending {
+ 
+ /// Decodes one mix of the carrier.
+ pub struct Receiver {
+-    plan: BlockPlan,
+-    key: StreamKey,
+-    mix: usize,
+-    listen: Listen,
+     pending: [Option<Pending>; PENDING_DEPTH],
+     /// Newest period offered so far (valid once `any_offered`).
+     newest: u32,
+     any_offered: bool,
+-    /// The block being decoded by `take`.
++    /// The decoding side: on one core with the queue, or its twin on the
++    /// decoder core fed by [`DecodeJob`]s (the queue's copy then only
++    /// carries the merged counters).
++    pub dec: RxDecoder,
++}
++
++/// The decoding half of a [`Receiver`]: key, plan, mix, listen mode, the
++/// block in hand, the gating state and the counters.  Every step of a
++/// block's decode -- keystream, FEC, tag, unpacking, the codec -- runs
++/// here, so it can live on another core than the queue (the pack's
++/// core 1, 2026-09-28).
++pub struct RxDecoder {
++    plan: BlockPlan,
++    key: StreamKey,
++    mix: usize,
++    listen: Listen,
++    /// The block being decoded.
+     period: u32,
+     block: [u8; MAX_BLOCK_BYTES],
+     len: usize,
+@@ -771,69 +817,57 @@ impl Receiver {
+     /// Listen to mix `mix` of the layout with the given preference.
+     pub fn new(plan: BlockPlan, key: StreamKey, mix: usize, listen: Listen) -> Self {
+         Receiver {
+-            plan,
+-            key,
+-            mix: mix.min(plan.n_mixes - 1),
+-            listen,
+             pending: [None; PENDING_DEPTH],
+             newest: 0,
+             any_offered: false,
+-            period: 0,
+-            block: [0; MAX_BLOCK_BYTES],
+-            len: 0,
+-            mismatch_run: 0,
+-            armed: false,
+-            observed: None,
+-            stats: RxStats::default(),
++            dec: RxDecoder::new(plan, key, mix, listen),
+         }
+     }
+-    /// Newest period offered so far, if any.
+-    /// The period the playout is at.
++    pub fn stats(&self) -> RxStats {
++        self.dec.stats
++    }
+     pub fn period(&self) -> u32 {
+-        self.period
++        self.dec.period
+     }
+     pub fn newest(&self) -> Option<u32> {
+         self.any_offered.then_some(self.newest)
+     }
+-    /// Blocks waiting in the jitter buffer.
+-    /// Blocks waiting in the jitter buffer that the playout has not passed
+-    /// (older ones sit in their slots until reused).
+     pub fn pending(&self) -> usize {
+         self.pending
+             .iter()
+             .filter(|p| match p {
+-                Some(p) => self.stats.blocks == 0 || p.period.wrapping_sub(self.period) < u32::MAX / 2,
++                Some(p) => self.dec.stats.blocks == 0 || p.period.wrapping_sub(self.dec.period) < u32::MAX / 2,
+                 None => false,
+             })
+             .count()
+     }
+     pub fn plan(&self) -> &BlockPlan {
+-        &self.plan
++        self.dec.plan()
+     }
+     pub fn width(&self) -> Width {
+-        self.plan.mixes[self.mix].width
++        self.dec.width()
+     }
+-    /// What the pack actually plays, given the mix's width.
+     pub fn effective_listen(&self) -> Listen {
+-        self.listen.resolve(self.width())
++        self.dec.effective_listen()
+     }
+     pub fn set_listen(&mut self, l: Listen) {
+-        self.listen = l;
++        self.dec.set_listen(l)
+     }
+     pub fn listen(&self) -> Listen {
+-        self.listen
++        self.dec.listen()
+     }
+-    /// Decode another mix of the same carrier from the next block on.
+-    /// The caller swaps in a decoder of that mix's width; the first block
+-    /// after the change is concealed so the new decoder starts clean.
+     pub fn set_mix(&mut self, mix: usize) {
+-        let mix = mix.min(self.plan.n_mixes - 1);
+-        if mix != self.mix {
+-            self.mix = mix;
+-            self.armed = true;
+-        }
++        self.dec.set_mix(mix)
++    }
++    pub fn key(&self) -> &StreamKey {
++        self.dec.key()
++    }
++    pub fn mix(&self) -> usize {
++        self.dec.mix()
++    }
++    pub fn set_key(&mut self, key: StreamKey) {
++        self.dec.set_key(key)
+     }
+-
+     /// A block arrived from some branch for `period`.  Kept in the jitter
+     /// buffer unless the period is already there (a diversity duplicate),
+     /// older than the last one taken (stale), or the buffer is full of
+@@ -846,8 +880,8 @@ impl Receiver {
+         if bytes.is_empty() {
+             return false;
+         }
+-        if self.stats.blocks > 0 && period.wrapping_sub(self.period) > u32::MAX / 2 {
+-            self.stats.stale += 1;
++        if self.dec.stats.blocks > 0 && period.wrapping_sub(self.dec.period) > u32::MAX / 2 {
++            self.dec.stats.stale += 1;
+             return false;
+         }
+         // Slots are indexed by period: no scan (a linear search of the
+@@ -858,14 +892,14 @@ impl Receiver {
+         let idx = period as usize % PENDING_DEPTH;
+         match &self.pending[idx] {
+             Some(p) if p.period == period => {
+-                self.stats.duplicates += 1;
++                self.dec.stats.duplicates += 1;
+                 return false;
+             }
+             Some(p) if period.wrapping_sub(p.period) > u32::MAX / 2 => {
+-                self.stats.stale += 1;
++                self.dec.stats.stale += 1;
+                 return false;
+             }
+-            Some(_) => self.stats.stale += 1, // the older block it held is past
++            Some(_) => self.dec.stats.stale += 1, // the older block it held is past
+             None => {}
+         }
+         let n = bytes.len().min(MAX_BLOCK_BYTES);
+@@ -885,38 +919,174 @@ impl Receiver {
+ 
+     /// Pull the block for `period` out of the jitter buffer, discarding
+     /// anything older.
+-    fn pop(&mut self, period: u32) -> bool {
++    /// The block queued for `period`, out of the queue, as (len, bytes).
++    pub fn pop_block(&mut self, period: u32) -> Option<(u8, [u8; MAX_BLOCK_BYTES])> {
+         let idx = period as usize % PENDING_DEPTH;
+         match &self.pending[idx] {
+             Some(p) if p.period == period => {
+-                self.block = p.bytes;
+-                self.len = p.len as usize;
++                let r = (p.len, p.bytes);
+                 self.pending[idx] = None;
+-                true
++                Some(r)
+             }
+-            _ => false,
++            _ => None,
++        }
++    }
++    /// The job for `period` on another core: its block, or a lost period.
++    pub fn job_for(&mut self, period: u32) -> DecodeJob {
++        self.dec.period = period;
++        match self.pop_block(period) {
++            Some((len, bytes)) => DecodeJob::Block { period, len, bytes },
++            None => DecodeJob::Lost { period },
+         }
+     }
+ 
+-    /// Produce this mix's audio for `period`, from the offered block if it
+-    /// is the one, otherwise by concealment.
+     #[cfg_attr(feature = "ram-code", link_section = ".data.osrf_audio_hot")] // runs from RAM: the XIP cache cost this path ~2× live (2026-09-14)
+     pub fn take(&mut self, period: u32, decoder: &mut dyn Decoder, out: &mut MixBlock) -> Outcome {
++        match self.pop_block(period) {
++            Some((len, bytes)) => self.dec.decode_block(period, &bytes[..len as usize], decoder, out),
++            None => self.dec.lost(period, decoder, out),
++        }
++    }
++
++    /// A period that is not part of the audio at all (control, or the PHY's
++    /// own): nothing is decoded or concealed, the period just passes.
++    pub fn drop_period(&mut self, period: u32) {
++        self.dec.period = period;
++        self.pop_block(period);
++        self.dec.stats.control += 1;
++    }
++    /// A control period on the decoder core: pop it here, conceal there.
++    pub fn skip_job(&mut self, period: u32) -> DecodeJob {
++        self.dec.period = period;
++        self.pop_block(period);
++        DecodeJob::Skip { period }
++    }
++    /// A control period (beacon or labels chunk): conceal it without counting it as lost.
++    pub fn skip(&mut self, period: u32, decoder: &mut dyn Decoder, out: &mut MixBlock) {
++        self.pop_block(period);
++        self.dec.skip(period, decoder, out);
++    }
++}
++
++impl RxDecoder {
++    pub fn new(plan: BlockPlan, key: StreamKey, mix: usize, listen: Listen) -> Self {
++        RxDecoder {
++            plan,
++            key,
++            mix: mix.min(plan.n_mixes - 1),
++            listen,
++            period: 0,
++            block: [0; MAX_BLOCK_BYTES],
++            len: 0,
++            mismatch_run: 0,
++            armed: false,
++            observed: None,
++            stats: RxStats::default(),
++        }
++    }
++    pub fn period(&self) -> u32 {
++        self.period
++    }
++    pub fn plan(&self) -> &BlockPlan {
++        &self.plan
++    }
++    pub fn width(&self) -> Width {
++        self.plan.mixes[self.mix].width
++    }
++    pub fn effective_listen(&self) -> Listen {
++        self.listen.resolve(self.width())
++    }
++    pub fn set_listen(&mut self, l: Listen) {
++        self.listen = l;
++    }
++    pub fn listen(&self) -> Listen {
++        self.listen
++    }
++    pub fn set_mix(&mut self, mix: usize) {
++        let mix = mix.min(self.plan.n_mixes - 1);
++        if mix != self.mix {
++            self.mix = mix;
++            self.armed = true;
++        }
++    }
++    /// Another plan: keep the key and the listen preference, clamp the mix.
++    pub fn replan(&mut self, plan: BlockPlan, mix: usize) {
++        self.plan = plan;
++        self.mix = mix.min(plan.n_mixes - 1);
++        self.mismatch_run = 0;
++        self.armed = true;
++        self.observed = None;
++    }
++    /// Apply one job to this decoder with `decoder` (the codec), the audio into `out`.
++    #[cfg_attr(feature = "ram-code", link_section = ".data.osrf_audio_hot")]
++    pub fn run(&mut self, job: &DecodeJob, decoder: &mut dyn Decoder, out: &mut MixBlock) -> DecodeResult {
++        let before = self.stats;
++        let outcome = match job {
++            DecodeJob::Block { period, len, bytes } => self.decode_block(*period, &bytes[..*len as usize], decoder, out),
++            DecodeJob::Lost { period } => self.lost(*period, decoder, out),
++            DecodeJob::Skip { period } => {
++                self.skip(*period, decoder, out);
++                Outcome::Configured
++            }
++            DecodeJob::SetKey(k) => {
++                self.set_key(k.clone());
++                Outcome::Configured
++            }
++            DecodeJob::SetListen(l) => {
++                self.set_listen(*l);
++                Outcome::Configured
++            }
++            DecodeJob::SetMix(m) => {
++                self.set_mix(*m);
++                Outcome::Configured
++            }
++            DecodeJob::Replan { plan, mix } => {
++                self.replan(*plan, *mix);
++                Outcome::Configured
++            }
++        };
++        DecodeResult { out: *out, outcome, delta: self.stats.delta(&before), observed: self.observed }
++    }
++    /// Decode the block for `period`.
++    #[cfg_attr(feature = "ram-code", link_section = ".data.osrf_audio_hot")]
++    pub fn decode_block(&mut self, period: u32, bytes: &[u8], decoder: &mut dyn Decoder, out: &mut MixBlock) -> Outcome {
+         self.stats.blocks += 1;
+         self.period = period;
+-        let outcome = if self.pop(period) {
+-            self.decode(decoder, out)
+-        } else {
+-            self.conceal_all(decoder, out);
+-            self.stats.lost += 1;
+-            Outcome::Lost
+-        };
++        let n = bytes.len().min(MAX_BLOCK_BYTES);
++        self.block[..n].copy_from_slice(&bytes[..n]);
++        self.len = n;
++        let outcome = self.decode(decoder, out);
+         self.apply_listen(out);
+         outcome
+     }
++    /// No block for `period`: conceal.
++    pub fn lost(&mut self, period: u32, decoder: &mut dyn Decoder, out: &mut MixBlock) -> Outcome {
++        self.stats.blocks += 1;
++        self.period = period;
++        self.conceal_all(decoder, out);
++        self.stats.lost += 1;
++        self.apply_listen(out);
++        Outcome::Lost
++    }
++    /// A control period: conceal, counted as control.
++    pub fn skip(&mut self, period: u32, decoder: &mut dyn Decoder, out: &mut MixBlock) {
++        self.period = period;
++        self.stats.control += 1;
++        self.conceal_all(decoder, out);
++        self.apply_listen(out);
++    }
++    pub fn key(&self) -> &StreamKey {
++        &self.key
++    }
++    pub fn mix(&self) -> usize {
++        self.mix
++    }
++    /// Replace the key (a beacon named a different key or salt).
++    pub fn set_key(&mut self, key: StreamKey) {
++        self.key = key;
++        self.armed = true;
++    }
+ 
+-    /// The decrypted block names another plan: does its tag verify under
+-    /// that plan?  Returns the descriptor if so.
+     fn foreign_plan_authenticated(&self, tag: u8) -> Option<u8> {
+         let desc = self.block[0];
+         let mode = osrf_link_mode::by_id(desc >> 6)?;
+@@ -930,8 +1100,9 @@ impl Receiver {
+         (self.key.tag8(self.period, &scratch[..tl]) == tag).then_some(desc)
+     }
+ 
+-    /// Bookkeeping for a block that failed under our plan while naming
+-    /// another: `Some(outcome)` when it is time to report a plan change.
++    /// A block that fails our tag but names another plan: does it
++    /// authenticate under that plan?  Two in a row and the runtime should
++    /// rebuild (`observed` names the descriptor).
+     fn note_foreign(
+         &mut self,
+         tag: u8,
+@@ -956,34 +1127,6 @@ impl Receiver {
+         }
+     }
+ 
+-    /// A control period (beacon or labels chunk): conceal it without counting it as lost.
+-    /// A period that is not part of the audio at all (control, or the PHY's
+-    /// own): nothing is decoded or concealed, the period just passes.
+-    pub fn drop_period(&mut self, period: u32) {
+-        self.period = period;
+-        self.pop(period);
+-        self.stats.control += 1;
+-    }
+-    pub fn skip(&mut self, period: u32, decoder: &mut dyn Decoder, out: &mut MixBlock) {
+-        self.period = period;
+-        self.pop(period);
+-        self.stats.control += 1;
+-        self.conceal_all(decoder, out);
+-        self.apply_listen(out);
+-    }
+-
+-    pub fn key(&self) -> &StreamKey {
+-        &self.key
+-    }
+-    pub fn mix(&self) -> usize {
+-        self.mix
+-    }
+-    /// Replace the key (a beacon named a different key or salt).
+-    pub fn set_key(&mut self, key: StreamKey) {
+-        self.key = key;
+-        self.armed = true;
+-    }
+-
+     fn conceal_all(&mut self, decoder: &mut dyn Decoder, out: &mut MixBlock) {
+         for g in 0..GROUPS_PER_BLOCK {
+             decoder.conceal(&mut out.left[g], &mut out.right[g]);
+@@ -1302,7 +1445,7 @@ mod tests {
+                 outs.extend_from_slice(&out.left[g]);
+             }
+         }
+-        (snr(&refs, &outs, delay), rx.stats)
++        (snr(&refs, &outs, delay), rx.stats())
+     }
+ 
+     #[test]
+@@ -1606,7 +1749,7 @@ mod tests {
+         rx.take(5, dec.as_mut() as &mut dyn Decoder, &mut out);
+         assert_eq!(rx.pending(), 0, "period 4 is past the playout");
+         assert!(!rx.offer(3, &b), "older than the last one played is stale");
+-        assert_eq!((rx.stats.duplicates, rx.stats.stale), (1, 1));
++        assert_eq!((rx.stats().duplicates, rx.stats().stale), (1, 1));
+         assert!(!rx.offer(6, &b[..0]), "empty block refused");
+         // Fill the buffer and check eviction keeps the newest.
+         for p in 10..10 + PENDING_DEPTH as u32 + 4 {
+@@ -1655,7 +1798,7 @@ mod tests {
+                     let name = std::string::String::from(name.split(|c| c == ' ' || c == '{').next().unwrap());
+                     *tally.entry(name).or_default() += 1;
+                 }
+-                std::println!("key {ki} id {kid}: {tally:?}; observed descriptor {:?}", rx.observed);
++                std::println!("key {ki} id {kid}: {tally:?}; observed descriptor {:?}", rx.dec.observed);
+             }
+         }
+     }
+@@ -1695,7 +1838,7 @@ mod tests {
+         }
+         assert_eq!(last, Outcome::PlanMismatch);
+         assert_eq!(
+-            rx.observed.map(|d| d >> 6),
++            rx.dec.observed.map(|d| d >> 6),
+             Some(osrf_link_mode::id(&RANGE))
+         );
+     }
+diff --git a/core/audio/tests/sim_link.rs b/core/audio/tests/sim_link.rs
+index b3212b8..0109c32 100644
+--- a/core/audio/tests/sim_link.rs
++++ b/core/audio/tests/sim_link.rs
+@@ -92,7 +92,7 @@ fn run(blocks: usize, imps: &[Impairments]) -> (f64, u32, Vec<u64>) {
+     }
+     (
+         10.0 * (s / e.max(1e-9)).log10(),
+-        rx.stats.lost,
++        rx.stats().lost,
+         branches.iter().map(|b| b.dropped).collect(),
+     )
+ }
+@@ -186,5 +186,5 @@ fn bit_errors_on_the_air_are_corrected_or_concealed() {
+         }
+     }
+     assert!(corrected_blocks > 50, "corrected {corrected_blocks}");
+-    assert_eq!(rx.stats.lost, 0);
++    assert_eq!(rx.stats().lost, 0);
+ }
+diff --git a/profiles/pico2_audio_app/src/main.rs b/profiles/pico2_audio_app/src/main.rs
+index f87619f..4711860 100644
+--- a/profiles/pico2_audio_app/src/main.rs
++++ b/profiles/pico2_audio_app/src/main.rs
+@@ -221,7 +221,8 @@ fn decoder_stage(core1: embassy_rp::Peri<'static, embassy_rp::peripherals::CORE1
+                 let ctrl = 0xE000_1000 as *mut u32;
+                 core::ptr::write_volatile(ctrl, core::ptr::read_volatile(ctrl) | 1);
+             }
+-            osrf_app_audio_link::decoder_core(codec, width)
++            let plan = osrf_audio::BlockPlan::new(LINK.mode(), LINK.layout).unwrap();
++            osrf_app_audio_link::decoder_core(codec, plan, LINK.mix, LINK.listen)
+         },
+     );
+     defmt::info!("core 0: decoder core launched");
+diff --git a/runtime/audio/src/lib.rs b/runtime/audio/src/lib.rs
+index 0c9c5eb..af05b68 100644
+--- a/runtime/audio/src/lib.rs
++++ b/runtime/audio/src/lib.rs
+@@ -39,7 +39,7 @@ use osrf_audio::io::{AudioSink, MixFeed};
+ use osrf_audio::playout::Playout;
+ use osrf_audio::rate::RateMatcher;
+ use osrf_audio::{
+-    open_key, BlockPlan, DecodeJob, EncodedBlock, MixBlock, Outcome, Receiver, StreamKey,
++    open_key, BlockPlan, DecodeJob, DecodeResult, EncodedBlock, MixBlock, Outcome, Receiver, StreamKey,
+     Transmitter, MAX_BLOCK_BYTES, MAX_MIXES,
+ };
+ use osrf_codec::{Decoder, Encoder};
+@@ -588,7 +588,7 @@ impl TxPump {
+ #[allow(async_fn_in_trait)]
+ pub trait DecodeStage {
+     async fn submit(&mut self, seq: u32, job: &DecodeJob);
+-    async fn collect(&mut self, seq: u32) -> MixBlock;
++    async fn collect(&mut self, seq: u32) -> DecodeResult;
+ }
+ 
+ /// Where [`TxPump::step_pipelined`] sends a period's audio and gets the
+@@ -820,12 +820,15 @@ pub struct RxAudio<'a, M: RawMutex> {
+     pub last_out: MixBlock,
+     /// Jobs handed to a decode stage, and the one due back next.
+     pipe_seq: u32,
+-    /// The job out on the pipelined path, and whether its period was lost.
+-    pipe_pending: Option<(u32, bool)>,
+-    /// Decode jobs out to the stage on the matched pipelined path (oldest first), with
+-    /// whether each period was lost.
+-    pipe_q: [(u32, bool); 2],
++    /// The job out on the pipelined path.
++    pipe_pending: Option<u32>,
++    /// Decode jobs out to the stage on the matched pipelined path (oldest first).
++    pipe_q: [u32; 2],
+     pipe_n: usize,
++    /// Key, plan, mix and listen changes for the decode stage's twin of the
++    /// receiver, sent in order before the next block job.
++    cfg_jobs: [Option<DecodeJob>; 4],
++    cfg_n: usize,
+     /// Concealment on the played audio (see [`PLC_MODE`]); whether the last
+     /// period produced was lost or gated.
+     plc: Plc,
+@@ -884,7 +887,9 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+             last_out: MixBlock::SILENCE,
+             pipe_seq: 0,
+             pipe_pending: None,
+-            pipe_q: [(0, false); 2],
++            cfg_jobs: [const { None }; 4],
++            cfg_n: 0,
++            pipe_q: [0; 2],
+             pipe_n: 0,
+             plc: Plc::new(),
+             last_lost: false,
+@@ -910,6 +915,84 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+     pub fn set_mix(&mut self, mix: usize) {
+         self.mix_wanted = mix;
+         self.rx.set_mix(mix);
++        self.push_cfg(DecodeJob::SetMix(mix));
++    }
++    /// Queue a change for the decode stage's receiver (dropped when the
++    /// queue is full: four changes between two steps never happen).
++    fn push_cfg(&mut self, job: DecodeJob) {
++        if self.cfg_n < self.cfg_jobs.len() {
++            self.cfg_jobs[self.cfg_n] = Some(job);
++            self.cfg_n += 1;
++        }
++    }
++    /// Send the queued changes to the stage, in order, each applied before
++    /// the next block job.
++    async fn flush_cfg<E: DecodeStage>(&mut self, stage: &mut E) {
++        for i in 0..self.cfg_n {
++            if let Some(job) = self.cfg_jobs[i].take() {
++                let seq = self.pipe_seq;
++                self.pipe_seq = self.pipe_seq.wrapping_add(1);
++                stage.submit(seq, &job).await;
++                let res = stage.collect(seq).await;
++                self.rx.dec.stats.add(&res.delta);
++            }
++        }
++        self.cfg_n = 0;
++    }
++    /// The next period's job for the decode stage, or None while nothing has
++    /// arrived; the queue side of `produce`.
++    fn produce_job(&mut self) -> Option<DecodeJob> {
++        let gapless = self.gapless;
++        let mut passed = 0;
++        loop {
++            match self.playout.next_period() {
++                None => {
++                    self.stats.waiting += 1;
++                    return None;
++                }
++                Some(period) if gapless && (self.ctl.is_control(period) || self.drops.drops(period)) => {
++                    self.rx.drop_period(period);
++                    passed += 1;
++                    if passed > 8 {
++                        return None;
++                    }
++                }
++                Some(period) if self.ctl.is_control(period) => {
++                    self.stats.blocks += 1;
++                    return Some(self.rx.skip_job(period));
++                }
++                Some(period) => {
++                    self.stats.blocks += 1;
++                    return Some(self.rx.job_for(period));
++                }
++            }
++        }
++    }
++    /// A stage's result for a period: the counters, the audio and the
++    /// concealment on it.
++    fn apply_result(&mut self, res: &DecodeResult, out: &mut MixBlock) {
++        self.rx.dec.stats.add(&res.delta);
++        if res.observed.is_some() {
++            self.rx.dec.observed = res.observed;
++        }
++        let lost = match res.outcome {
++            Outcome::Decoded { .. } => {
++                self.stats.decoded += 1;
++                false
++            }
++            Outcome::Lost => {
++                self.stats.concealed += 1;
++                true
++            }
++            Outcome::Configured => self.last_lost, // a control period: as the last one
++            _ => {
++                self.stats.gated += 1;
++                true
++            }
++        };
++        *out = res.out;
++        self.plc_apply(out, lost);
++        self.last_lost = lost;
+     }
+     /// The rack's beacon named another mode or layout
+     /// ([`ControlEvent::PlanChanged`]): rebuild the receiver and the
+@@ -924,6 +1007,7 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+         let mut rx = Receiver::new(plan, key, mix, listen);
+         rx.set_key(self.rx.key().clone());
+         self.rx = rx;
++        self.push_cfg(DecodeJob::Replan { plan, mix });
+         let ctl = Control::new(plan.bytes());
+         self.ctl = ctl;
+         self.beacon_asm = Assembler::new(ctl.beacon);
+@@ -1039,6 +1123,7 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+         let id = (cb.fingerprint, cb.salt);
+         let changed = self.keyed != Some(id) || self.key_kind != Some(cb.kind);
+         if changed {
++            self.push_cfg(DecodeJob::SetKey(sk.clone()));
+             self.rx.set_key(sk);
+             self.keyed = Some(id);
+             self.key_kind = Some(cb.kind);
+@@ -1071,6 +1156,7 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+     }
+     pub fn set_listen(&mut self, l: Listen) {
+         self.rx.set_listen(l);
++        self.push_cfg(DecodeJob::SetListen(l));
+     }
+     /// Drain what the radio tasks delivered, then produce and write one
+     /// block.  Before anything has arrived, writes silence so the sink
+@@ -1187,20 +1273,21 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+             // matcher's ratio.  The jobs are collected after the write, so
+             // the decoder core works while this core waits on the DAC.
+             let tp0 = now();
++            if self.pipe_n == 0 {
++                self.flush_cfg(stage).await;
++            }
+             while self.pipe_n < 2 {
+                 let est = m.fill() - osrf_audio::rate::BLOCK as f32 + self.pipe_n as f32 * osrf_audio::rate::BLOCK as f32;
+                 if est >= osrf_audio::rate::TARGET_FILL + osrf_audio::rate::BLOCK as f32 {
+                     break;
+                 }
+-                let mut job = DecodeJob::new(self.rx.effective_listen());
+-                let mut scratch = MixBlock::SILENCE;
+-                if !self.produce(&mut job, &mut scratch) {
++                let Some(job) = self.produce_job() else {
+                     break;
+-                }
++                };
+                 let seq = self.pipe_seq;
+                 self.pipe_seq = self.pipe_seq.wrapping_add(1);
+                 stage.submit(seq, &job).await;
+-                self.pipe_q[self.pipe_n] = (seq, self.last_lost);
++                self.pipe_q[self.pipe_n] = seq;
+                 self.pipe_n += 1;
+             }
+             let ts = now();
+@@ -1223,27 +1310,32 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+             self.matcher = Some(m);
+             out
+         } else {
+-            let mut job = DecodeJob::new(self.rx.effective_listen());
+-            let mut scratch = MixBlock::SILENCE;
+-            let produced = self.produce(&mut job, &mut scratch);
++            // The previous period's block, if a job went out for it (silence keeps the
++            // sink's pacing otherwise), then this period's job, so the stage decodes it
++            // while this core waits on the sink.  The block's whole decode -- keystream,
++            // FEC, tag, unpacking, codec -- runs on the stage (2026-09-28).
++            // This period's job goes out first, so the stage always has the next block in
++            // hand while the previous one is collected and written: collected first, the
++            // two cores ran one after the other and the step took 510 us (2026-09-28).
++            self.flush_cfg(stage).await;
++            let job = self.produce_job();
+             let tp = now();
+             self.stats.take_us = self.stats.take_us.wrapping_add(tp.wrapping_sub(t1));
+-            let submitted = if produced {
++            let submitted = if let Some(job) = job {
+                 let seq = self.pipe_seq;
+                 self.pipe_seq = self.pipe_seq.wrapping_add(1);
+                 stage.submit(seq, &job).await;
+-                Some((seq, self.last_lost))
++                Some(seq)
+             } else {
+                 None
+             };
+             let ts = now();
+             self.stats.submit_us = self.stats.submit_us.wrapping_add(ts.wrapping_sub(tp));
+-            // the previous period's block, if a job went out for it; silence
+-            // keeps the sink's pacing otherwise (nothing has arrived yet)
+             let out = match self.pipe_pending.take() {
+-                Some((prev, lost)) => {
+-                    let mut b = stage.collect(prev).await;
+-                    self.plc_apply(&mut b, lost);
++                Some(prev) => {
++                    let res = stage.collect(prev).await;
++                    let mut b = MixBlock::SILENCE;
++                    self.apply_result(&res, &mut b);
+                     b
+                 }
+                 None => MixBlock::SILENCE,
+@@ -1275,9 +1367,10 @@ impl<'a, M: RawMutex> RxAudio<'a, M> {
+         // rate-matched: the jobs sent above have had the DAC wait to finish
+         if self.matcher.is_some() {
+             for i in 0..self.pipe_n {
+-                let (seq, lost) = self.pipe_q[i];
+-                let mut b = stage.collect(seq).await;
+-                self.plc_apply(&mut b, lost);
++                let seq = self.pipe_q[i];
++                let res = stage.collect(seq).await;
++                let mut b = MixBlock::SILENCE;
++                self.apply_result(&res, &mut b);
+                 self.matcher.as_mut().unwrap().push(&[b.left, b.right]);
+             }
+             self.pipe_n = 0;
+@@ -1543,7 +1636,7 @@ mod tests {
+             "labels block from period 1500 decoded"
+         );
+         assert_eq!(
+-            audio.receiver().stats.control,
++            audio.receiver().stats().control,
+             8 + 3,
+             "eight beacons and three mono label chunks in 22 000 blocks"
+         );
